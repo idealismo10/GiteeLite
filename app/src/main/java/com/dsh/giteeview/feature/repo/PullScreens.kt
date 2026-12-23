@@ -288,7 +288,7 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                             item {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Icon(AppIcons.PullRequest, contentDescription = status, tint = statusColor(status), modifier = Modifier.padding(top = 2.dp).size(22.dp))
+                                        Icon(AppIcons.PullRequest, contentDescription = if (p.isMerged) "已合并" else if (p.isClosed) "已关闭" else "开启中", tint = statusColor(status), modifier = Modifier.padding(top = 2.dp).size(22.dp))
                                         Text(p.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

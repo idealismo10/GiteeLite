@@ -1,6 +1,7 @@
 package com.dsh.giteeview.feature.settings
 
 import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -85,11 +86,11 @@ fun SettingsScreen(vm: AppViewModel) {
                         Text("主题模式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         ThemeMode.entries.forEach { mode ->
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                Modifier.fillMaxWidth().clickable { vm.store.setThemeMode(mode) }.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                RadioButton(selected = settings.themeMode == mode, onClick = { vm.store.setThemeMode(mode) })
-                                Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                                RadioButton(selected = settings.themeMode == mode, onClick = null)
+                                Text(mode.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp))
                             }
                         }
                         SettingsDivider()
@@ -268,12 +269,12 @@ fun SettingsScreen(vm: AppViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("将清除本机保存的令牌与账号摘要。")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = clearCacheOnLogout, onCheckedChange = { clearCacheOnLogout = it })
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { clearCacheOnLogout = !clearCacheOnLogout }) {
+                        Checkbox(checked = clearCacheOnLogout, onCheckedChange = null)
                         Text("同时清除缓存（图片与 API 缓存）")
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = clearHistoryOnLogout, onCheckedChange = { clearHistoryOnLogout = it })
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { clearHistoryOnLogout = !clearHistoryOnLogout }) {
+                        Checkbox(checked = clearHistoryOnLogout, onCheckedChange = null)
                         Text("同时清除浏览历史与搜索历史")
                     }
                     Text("本地收藏默认保留。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

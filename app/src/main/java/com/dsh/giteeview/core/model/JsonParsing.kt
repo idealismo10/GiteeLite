@@ -95,8 +95,10 @@ object Parsers {
         val fullName = o.str("full_name") ?: o.str("path") ?: ""
         val ns = o.obj("namespace")
         val ownerObj = o.obj("owner")
-        val owner = ns?.str("path")?.takeIf { it.isNotBlank() }
-            ?: fullName.substringBefore('/', "")
+        // 路由与展示以 full_name 前缀为准：部分仓库的 namespace.path 是历史命名空间（如 dromara/hutool）。
+        val owner = fullName.substringBefore('/', "").takeIf { it.isNotBlank() }
+            ?: ns?.str("path")?.takeIf { it.isNotBlank() }
+            ?: ownerObj?.str("login")?.takeIf { it.isNotBlank() }
             ?: o.str("owner") ?: ""
         val rawHtml = o.strOr("html_url", "")
         val webHtml = rawHtml.trimEnd('/').removeSuffix(".git")
@@ -160,17 +162,30 @@ object Parsers {
         sha = o.strOr("sha", ""),
     )
 
-    fun commitFile(o: JsonObject): CommitFile = CommitFile(
-        filename = o.strOr("filename", o.strOr("name", "")),
-        previousFilename = o.str("previous_filename"),
-        status = o.strOr("status", ""),
-        additions = o.int("additions") ?: 0,
-        deletions = o.int("deletions") ?: 0,
-        changes = o.int("changes") ?: 0,
-        patch = o.str("patch"),
-        blobUrl = o.strOr("blob_url", ""),
-        rawUrl = o.strOr("raw_url", ""),
-    )
+    fun commitFile(o: JsonObject): CommitFile {
+        // 提交详情里 patch 是字符串；PR files 接口里 patch 是对象 {diff, old_path, new_path, too_large...}
+        val patchObj = o.obj("patch")
+        val patchText = o.str("patch") ?: patchObj?.str("diff") ?: patchObj?.str("patch") ?: patchObj?.str("text")
+        val filename = o.str("filename") ?: patchObj?.str("new_path") ?: patchObj?.str("old_path") ?: o.strOr("name", "")
+        val oldPath = o.str("previous_filename") ?: patchObj?.str("old_path")?.takeIf { it.isNotBlank() && it != filename }
+        val status = o.str("status") ?: when {
+            patchObj?.bool("new_file") == true -> "added"
+            patchObj?.bool("deleted_file") == true -> "deleted"
+            patchObj?.bool("renamed_file") == true -> "renamed"
+            else -> "modified"
+        }
+        return CommitFile(
+            filename = filename,
+            previousFilename = oldPath,
+            status = status,
+            additions = o.int("additions") ?: 0,
+            deletions = o.int("deletions") ?: 0,
+            changes = o.int("changes") ?: 0,
+            patch = patchText?.takeIf { it.isNotBlank() },
+            blobUrl = o.strOr("blob_url", ""),
+            rawUrl = o.strOr("raw_url", ""),
+        )
+    }
 
     fun commit(o: JsonObject): Commit {
         val c = o.obj("commit")

@@ -266,7 +266,7 @@ fun IssueDetailScreen(vm: AppViewModel, owner: String, repoName: String, number:
                             item {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Icon(AppIcons.Issue, contentDescription = status, tint = statusColor(status), modifier = Modifier.padding(top = 2.dp).size(22.dp))
+                                        Icon(AppIcons.Issue, contentDescription = if (it0.isOpen) "开启中" else "已关闭", tint = statusColor(status), modifier = Modifier.padding(top = 2.dp).size(22.dp))
                                         Text(it0.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -56,6 +56,24 @@ class CoreLogicTest {
     }
 
     @Test
+    fun repoOwnerPrefersFullNamePrefixOverLegacyNamespace() {
+        val r = Parsers.repo(obj("""
+            {
+              "full_name": "dromara/hutool",
+              "name": "hutool", "path": "hutool",
+              "html_url": "https://gitee.com/dromara/hutool",
+              "namespace": {"path": "chinabugotech", "name": "dromara"},
+              "owner": {"login": "chinabugotech", "name": "dromara", "avatar_url": "https://a"},
+              "default_branch": "v5-master"
+            }
+        """.trimIndent()))
+        assertEquals("dromara", r.owner)
+        assertEquals("dromara/hutool", r.fullName)
+        assertEquals("dromara", r.shortOwnerName)
+        assertEquals("https://gitee.com/dromara/hutool", r.webUrl)
+    }
+
+    @Test
     fun parseIssueWithStringNumberAndRepoContext() {
         val i = Parsers.issue(obj("""
             {
@@ -205,5 +223,52 @@ class CoreLogicTest {
         assertEquals("https://example.com/x", resolveRepoLink(r, "master", "", "https://example.com/x"))
         assertEquals("https://gitee.com/o/r/raw/master/docs/img.png", resolveRepoImage(r, "master", "docs", "img.png"))
         assertEquals("img/a.png", normalizeRelativePath("docs", "./img/a.png").removePrefix("docs/"))
+    }
+
+    @Test
+    fun reopenedPullWithHistoricalClosedAtStaysOpen() {
+        val p = Parsers.pull(obj("""
+            {"number": 1493, "state": "open", "title": "reopened", "closed_at": "2026-11-23T09:55:48+08:00", "merged_at": null,
+             "base": {"ref": "master", "repo": {"full_name": "o/r"}}}
+        """.trimIndent()))
+        assertTrue(p.isOpen)
+        assertFalse(p.isClosed)
+        assertEquals("open", p.statusKey)
+        val merged = Parsers.pull(obj("""{"number": 1, "state": "merged", "merged_at": "2026-01-01T00:00:00+08:00"}"""))
+        assertEquals("merged", merged.statusKey)
+        val closed = Parsers.pull(obj("""{"number": 2, "state": "closed", "closed_at": "2026-01-01T00:00:00+08:00"}"""))
+        assertEquals("closed", closed.statusKey)
+    }
+
+    @Test
+    fun prFilePatchObjectIsParsed() {
+        val f = Parsers.commitFile(obj("""
+            {
+              "sha": "abc", "filename": null, "status": null, "additions": "1", "deletions": "3",
+              "patch": {"diff": "@@ -1 +1 @@\n-a\n+b", "new_path": "src/A.java", "old_path": "src/A.java",
+                        "new_file": false, "renamed_file": false, "deleted_file": false, "too_large": false}
+            }
+        """.trimIndent()))
+        assertEquals("src/A.java", f.filename)
+        assertEquals("modified", f.status)
+        assertEquals(1, f.additions)
+        assertEquals(3, f.deletions)
+        assertTrue(f.patch!!.contains("+b"))
+        val stringPatch = Parsers.commitFile(obj("""{"filename": "README.md", "status": "modified", "patch": "@@ -1 +1 @@"}"""))
+        assertEquals("@@ -1 +1 @@", stringPatch.patch)
+        val binary = Parsers.commitFile(obj("""{"filename": "a.png", "patch": {"diff": "", "too_large": true}}"""))
+        assertNull(binary.patch)
+    }
+
+    @Test
+    fun htmlLinkedImagesBecomeMarkdownImages() {
+        val html = """<p align="center"><a href="https://hutool.cn/"><img src="https://x/logo.jpg" alt="logo" width="45%"></a></p><p><strong>Bold</strong> and <a href="https://y">site</a></p>"""
+        val md = MarkdownParser.normalizeHtml(html)
+        assertTrue(md.contains("![logo](https://x/logo.jpg)"))
+        assertFalse(md.contains("[!["))
+        assertTrue(md.contains("**Bold**"))
+        assertTrue(md.contains("[site](https://y)"))
+        val blocks = MarkdownParser.parse(html)
+        assertTrue(blocks.any { it is MdBlock.Image && it.url == "https://x/logo.jpg" })
     }
 }

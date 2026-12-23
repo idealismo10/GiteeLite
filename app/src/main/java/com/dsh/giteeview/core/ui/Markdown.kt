@@ -185,11 +185,15 @@ private fun MarkdownBlocks(
                 }
                 is MdBlock.Image -> {
                     val resolved = remember(block.url) { imageResolver(block.url) }
+                    val lower = resolved.lowercase()
+                    val isBadge = lower.contains("img.shields.io") || lower.contains("badgen") || lower.contains("travis-ci") ||
+                        lower.contains("codecov") || lower.contains("coveralls") || lower.contains("api.codacy.com") ||
+                        (lower.contains(".svg") && (lower.contains("badge") || lower.contains("license") || lower.contains("shields")))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         NetImage(
                             url = resolved,
                             contentDescription = block.alt,
-                            modifier = Modifier.fillMaxWidth().height(200.dp),
+                            modifier = Modifier.fillMaxWidth().height(if (isBadge) 48.dp else 200.dp),
                             contentScale = ContentScale.Fit,
                             shape = RoundedCornerShape(10.dp),
                         )

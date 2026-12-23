@@ -209,16 +209,26 @@ object MarkdownParser {
         s = Regex("<script\\b[^>]*>.*?</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s, "")
         s = Regex("<style\\b[^>]*>.*?</style>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s, "")
         s = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL).replace(s, "")
+        // 包裹单张图片的链接：去掉外层 <a>，保留图片本身，避免生成 [![](img)](href)
+        s = Regex("<a\\b[^>]*>\\s*(<img\\b[^>]*?>)\\s*</a>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s) { it.groupValues[1] }
+        // 其余链接：若内部含图片则同样只保留内部 HTML，否则转为 Markdown 链接
+        s = Regex("<a\\b[^>]*?href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*?>(.*?)</a>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s) { m ->
+            val url = m.groupValues[1]
+            val rawInner = m.groupValues[2]
+            if (rawInner.contains("<img", ignoreCase = true)) rawInner
+            else {
+                val inner = rawInner.replace(Regex("<[^>]+>"), "").trim()
+                if (inner.isBlank()) "" else "[$inner]($url)"
+            }
+        }
+        // 粗体 / 强调
+        s = Regex("<(strong|b)\\b[^>]*>(.*?)</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s) { "**${it.groupValues[2]}**" }
+        s = Regex("<(em|i)\\b[^>]*>(.*?)</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s) { "*${it.groupValues[2]}*" }
         s = Regex("<img\\b[^>]*?>", RegexOption.IGNORE_CASE).replace(s) { m ->
             val tag = m.value
             val src = Regex("src\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1).orEmpty()
             val alt = Regex("alt\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1).orEmpty()
             if (src.isBlank()) "" else "\n![$alt]($src)\n"
-        }
-        s = Regex("<a\\b[^>]*?href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*?>(.*?)</a>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).replace(s) { m ->
-            val url = m.groupValues[1]
-            val inner = m.groupValues[2].replace(Regex("<[^>]+>"), "").trim()
-            if (inner.isBlank()) "" else "[$inner]($url)"
         }
         s = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE).replace(s, "\n")
         s = Regex("<(li|tr)\\b[^>]*>", RegexOption.IGNORE_CASE).replace(s, "\n- ")

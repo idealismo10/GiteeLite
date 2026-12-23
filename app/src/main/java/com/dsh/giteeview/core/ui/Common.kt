@@ -485,7 +485,7 @@ fun PullRow(pull: Pull, onClick: () -> Unit, modifier: Modifier = Modifier, show
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(AppIcons.PullRequest, contentDescription = pull.statusKey, tint = color, modifier = Modifier.padding(top = 2.dp).size(20.dp))
+            Icon(AppIcons.PullRequest, contentDescription = if (pull.isMerged) "已合并" else if (pull.isClosed) "已关闭" else "开启中", tint = color, modifier = Modifier.padding(top = 2.dp).size(20.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (showRepo && pull.repoFullName.isNotBlank()) {
                     Text(pull.repoFullName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)

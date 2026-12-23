@@ -118,11 +118,14 @@ app/src/main/java/com/dsh/giteeview/
 
 ## 测试
 
-- 单元测试（`app/src/test/java/com/dsh/giteeview/CoreLogicTest.kt`，9 项）：
+- 单元测试（`app/src/test/java/com/dsh/giteeview/CoreLogicTest.kt`，13 项）：
   - 仓库/Issue/PR/提交/通知/语言占比 JSON 解析（含真实 Gitee 字段形状）
   - Markdown 块级解析（标题、代码块、任务列表、引用、表格、图片）
   - Gitee 评论 HTML 安全清洗（移除 `<script>`/`<style>`）
   - README 相对链接/图片地址解析
+  - 仓库 owner 优先取 `full_name` 前缀（兼容历史 namespace）
+  - PR 重开状态（state=open 且有历史 closed_at）、PR files 的 patch 对象/字符串双形态
+  - HTML 链接包裹图片的清洗
 - 构建验证：`assembleDebug`、`assembleRelease`（R8 + 资源收缩，本地密钥签名）。
 - 真机手测：需用户在 vivo X100s Pro 上输入自己的私人令牌完成（令牌不入仓库、不在对话中传递）。请重点验证：登录、发现页精选/最近活跃、通知标已读与回滚、仓库四个 Tab、大文件/二进制文件、深色/浅色与字体放大、三键/手势导航。
 

@@ -350,7 +350,7 @@ fun SearchRoot(vm: AppViewModel) {
                                     UserSearchCard(user, onClick = { vm.navigate(Screen.UserProfile(user.login)) })
                                 }
                                 SearchType.ISSUES -> items(state.results.issues, key = { "si_${it.htmlUrl}_${it.number}" }) { issue ->
-                                    IssueRow(issue = issue, onClick = {
+                                    IssueRow(issue = issue, showRepo = true, onClick = {
                                         val target = parseIssueRepo(issue)
                                         if (target != null) {
                                             vm.navigate(Screen.IssueDetail(target.first, target.second, issue.number))

@@ -159,8 +159,9 @@ data class Pull(
     val changedFiles: Int? = null,
     val repoFullName: String = "",
 ) {
-    val isMerged: Boolean get() = !mergedAt.isNullOrBlank() || state.equals("merged", true)
-    val isClosed: Boolean get() = !isMerged && (state.equals("closed", true) || closedAt != null)
+    // Gitee 的 PR 可能“关闭后重新打开”：state=open 但 closed_at 仍有历史值，必须以 state 为准。
+    val isMerged: Boolean get() = state.equals("merged", true) || !mergedAt.isNullOrBlank()
+    val isClosed: Boolean get() = !isMerged && (state.equals("closed", true) || (state.isBlank() && closedAt != null))
     val isOpen: Boolean get() = !isMerged && !isClosed
     val statusKey: String get() = when { isMerged -> "merged"; isClosed -> "closed"; else -> "open" }
 }
