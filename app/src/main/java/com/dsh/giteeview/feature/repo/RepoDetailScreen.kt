@@ -1,0 +1,257 @@
+package com.dsh.giteeview.feature.repo
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dsh.giteeview.AppViewModel
+import com.dsh.giteeview.core.model.Repo
+import com.dsh.giteeview.core.network.ApiException
+import com.dsh.giteeview.core.ui.AppIcons
+import com.dsh.giteeview.core.ui.Avatar
+import com.dsh.giteeview.core.ui.BackTopBar
+import com.dsh.giteeview.core.ui.ErrorState
+import com.dsh.giteeview.core.ui.LoadingBox
+import com.dsh.giteeview.core.ui.OfflineBanner
+import com.dsh.giteeview.core.ui.TagPill
+import com.dsh.giteeview.core.ui.copyText
+import com.dsh.giteeview.core.ui.formatCount
+import com.dsh.giteeview.core.ui.languageColor
+import com.dsh.giteeview.core.ui.openInBrowser
+import com.dsh.giteeview.core.ui.shareText
+import com.dsh.giteeview.navigation.Screen
+import kotlinx.coroutines.launch
+
+private val REPO_TABS = listOf("概览", "代码", "Issue", "PR")
+
+@Composable
+fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val tabStateHolder = rememberSaveableStateHolder()
+
+    var repo by remember { mutableStateOf<Repo?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var stale by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+
+    suspend fun load(force: Boolean) {
+        if (repo == null) loading = true
+        try {
+            val cached = vm.repo.repo(owner, repoName, force = force)
+            repo = cached.value
+            stale = cached.isStale
+            error = null
+        } catch (e: ApiException) {
+            error = e.userMessage
+        } catch (e: Exception) {
+            error = "加载仓库失败：${e.message ?: "未知错误"}"
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(owner, repoName) { load(false) }
+    LaunchedEffect(repo?.fullName) { repo?.let { vm.recordVisit(it) } }
+
+    val r = repo
+    val bookmarked = r != null && bookmarks.any { it.fullName.equals(r.fullName, true) }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            BackTopBar(
+                title = "${r?.owner ?: owner}/${r?.name ?: repoName}",
+                onBack = { vm.back() },
+                actions = {
+                    if (r != null) {
+                        IconButton(onClick = {
+                            val added = vm.store.toggleBookmark(r)
+                            scope.launch { snackbar.showSnackbar(if (added) "已收藏到本机" else "已取消收藏") }
+                        }) {
+                            Icon(
+                                if (bookmarked) AppIcons.Bookmark else AppIcons.BookmarkBorder,
+                                contentDescription = if (bookmarked) "取消收藏" else "收藏",
+                                tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("复制克隆地址") },
+                                    onClick = {
+                                        menuOpen = false
+                                        context.copyText("克隆地址", r.cloneUrl.ifBlank { r.webUrl + ".git" })
+                                        scope.launch { snackbar.showSnackbar("已复制克隆地址") }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("在浏览器打开") },
+                                    onClick = { menuOpen = false; context.openInBrowser(r.webUrl) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("分享仓库") },
+                                    onClick = { menuOpen = false; context.shareText("${r.fullName}\n${r.webUrl}", "分享仓库") },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner)) {
+            when {
+                loading && r == null -> LoadingBox("正在加载仓库…")
+                error != null && r == null -> ErrorState(message = error ?: "", title = "仓库加载失败", onRetry = { scope.launch { load(true) } })
+                r != null -> {
+                    if (stale) OfflineBanner()
+                    RepoHeader(r) {
+                        if (it.isNotBlank()) vm.navigate(Screen.UserProfile(it))
+                    }
+                    TabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.background) {
+                        REPO_TABS.forEachIndexed { index, title ->
+                            Tab(
+                                selected = selectedTab == index,
+                                onClick = { selectedTab = index },
+                                text = { Text(title, maxLines = 1) },
+                            )
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        tabStateHolder.SaveableStateProvider("repo_tab_$selectedTab") {
+                            when (selectedTab) {
+                                0 -> RepoOverviewTab(vm, r)
+                                1 -> RepoCodeTab(vm, r)
+                                2 -> RepoIssuesTab(vm, r)
+                                else -> RepoPullsTab(vm, r)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepoHeader(repo: Repo, onOwnerClick: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Avatar(repo.ownerAvatar, repo.owner, 34.dp)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        repo.owner,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).clickable { onOwnerClick(repo.owner) },
+                    )
+                    Text(" / ", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    Text(
+                        repo.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (repo.isPrivate) {
+                        Spacer(Modifier.width(6.dp))
+                        TagPill("私有")
+                    }
+                }
+            }
+        }
+        if (repo.description.isNotBlank()) {
+            Text(repo.description, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!repo.language.isNullOrBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(languageColor(repo.language)))
+                    Spacer(Modifier.width(4.dp))
+                    Text(repo.language, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                }
+            }
+            HeaderStat(AppIcons.Comment, formatCount(repo.stars), "Star")
+            HeaderStat(AppIcons.Fork, formatCount(repo.forks), "Fork")
+            HeaderStat(AppIcons.Bookmark, formatCount(repo.watchers), "Watch")
+            HeaderStat(AppIcons.Issue, formatCount(repo.openIssues), "Issue")
+            TagPill("分支 ${repo.defaultBranch}")
+        }
+        if (repo.topics.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repo.topics.take(8).forEach { TagPill(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderStat(icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = label, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(3.dp))
+        Text("$value $label", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

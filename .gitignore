@@ -1,0 +1,28 @@
+# 构建产物
+build/
+.gradle/
+app/build/
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# 本机配置
+local.properties
+
+# 签名与密钥：绝不入库
+signing.properties
+*.jks
+*.keystore
+*.p12
+
+# 临时产物
+tmp/
+*.log
+*.hprof
+.DS_Store
+__pycache__/
+*.pyc
+.sdk/
