@@ -1,10 +1,10 @@
-# 码览 · GiteeView
+# Gitee 轻览 · GiteeLite
 
 > 原生 Android、只读优先的 Gitee 开源项目浏览器。
 > **非官方客户端，与 Gitee/开源中国无关联**，数据来自 Gitee 开放 API v5。
 
-- 包名：`com.dsh.giteeview`
-- 版本：`0.1.0`（versionCode 1）
+- 包名：`com.dsh.giteelite`
+- 版本：`0.2.0`（versionCode 2）
 - 技术栈：Kotlin 2.5.0 · Jetpack Compose（BOM 2026.12.00 / Compose 1.13）· Material 3 Expressive 1.5.0 · AGP 9.5.3 · Gradle 9.9.4
 - 基线：`compileSdk 37.1`、`targetSdk 37`、`minSdk 26`，纯原生，不套 WebView，不依赖 GMS
 - 设计蓝本：GitHub 官方 Android 客户端（导航/页面层级/列表信息密度），底部 3 Tab：**发现 / 搜索 / 我的**
@@ -22,7 +22,8 @@
 | 提交 | 提交历史（按分支/路径过滤、分页）、提交详情（完整信息、作者、父提交、统计、文件 diff 卡片、大 diff 折叠/截断） |
 | 用户主页 | 头像、显示名、@login、简介、公司/地点/博客、粉丝/关注/公开仓库数、公开仓库分页列表、浏览器打开 |
 | 我的 | 账号卡、通知（未读 Badge）、我的仓库（含私有）、我的 Issue、我的 PR、我 Watch 的、本地收藏、浏览历史、设置 |
-| 设置 | 主题模式（跟随系统/浅色/深色）、动态取色（Android 12+）、代码字号滑杆、通知说明、缓存占用与清除、清除历史、重新校验令牌、退出登录、隐私说明与开源许可、非官方声明 |
+| 设置 | 主题模式（跟随系统/浅色/深色）、动态取色（Android 12+）、**触感反馈开关**、代码字号滑杆、通知说明、缓存占用与清除、清除历史、重新校验令牌、退出登录、隐私说明与开源许可、非官方声明 |
+| 触感反馈 | 基于系统 `HapticFeedbackConstants` / Compose `LocalHapticFeedback`：Tab 切换、筛选、主题/动态取色/触感开关、收藏切换、通知标已读成功/回滚、复制成功、登录成功/失败、下拉刷新、清缓存等；不申请 `VIBRATE` 权限，遵循系统振动与勿扰设置，可在设置中关闭 |
 
 **只读约束**：除通知标记已读（`PATCH /v5/notifications/threads/{id}`、`PUT /v5/notifications/threads`）外，V1 只发送 GET 请求。网络层 `GiteeApi.isAllowedWrite()` 强制白名单，其他写方法会直接抛出异常。不实现建仓、改文件、提交代码、评论、审查、合并、star/fork、私信等写操作。
 
@@ -44,7 +45,7 @@ tools/g.sh :app:testDebugUnitTest
 ```properties
 storeFile=/absolute/path/to/release.jks
 storePassword=...
-keyAlias=giteeview
+keyAlias=giteelite
 keyPassword=...
 ```
 
@@ -57,7 +58,7 @@ keyPassword=...
 ## 工程结构
 
 ```
-app/src/main/java/com/dsh/giteeview/
+app/src/main/java/com/dsh/giteelite/
 ├── core/
 │   ├── model/      # 领域模型 + Gitee JSON 兼容解析（Parsers）
 │   ├── network/    # OkHttp 客户端 GiteeApi（Bearer、错误映射、写请求白名单）
@@ -67,7 +68,7 @@ app/src/main/java/com/dsh/giteeview/
 │   ├── auth/ home/ search/ notifications/ repo/ user/ me/ settings/
 ├── navigation/     # Screen 路由模型、通知目标解析
 ├── AppViewModel.kt # 会话、登录态、3 Tab 独立返回栈、未读数
-├── GiteeViewApp.kt # Application + AppGraph（手动依赖装配）
+├── GiteeLiteApp.kt # Application + AppGraph（手动依赖装配）
 └── MainActivity.kt # Edge-to-Edge、主题、登录门禁、NavigationSuiteScaffold
 ```
 
@@ -89,7 +90,7 @@ app/src/main/java/com/dsh/giteeview/
 
 | 项目 | 结论 |
 | --- | --- |
-| 认证方式 | `Authorization: Bearer <token>` 对 `GET /v5/user` 直接有效，已锁定为唯一方式；同时发送 `User-Agent: GiteeView/<version> (Android; vivo X100s Pro)` |
+| 认证方式 | `Authorization: Bearer <token>` 对 `GET /v5/user` 直接有效，已锁定为唯一方式；同时发送 `User-Agent: GiteeLite/<version> (Android; vivo X100s Pro)` |
 | 通知计数 | `GET /v5/notifications/count` 返回 `{total_count, notification_count, message_count}`，未读数取 `notification_count` |
 | 通知列表 | `GET /v5/notifications/threads` 返回 `{total_count, list}`；`unread=true`、`participating=true` 均返回 200；`UserNotification` 含 `actor / repository / subject{title,url,type} / html_url` |
 | 仓库搜索 | `GET /v5/search/repositories?q=...` 携带令牌对所有关键词均返回 `[]`（接口未返回数据）；UI 已做空态说明，建议切换用户/Issue 搜索 |
@@ -105,6 +106,8 @@ app/src/main/java/com/dsh/giteeview/
 
 ## 与开发文档 v0.2 的偏差（工程取舍）
 
+0. **改名与包名（0.2.0）**：应用更名为 **Gitee 轻览 / GiteeLite**，`applicationId` 与 `namespace` 改为 `com.dsh.giteelite`（新包为独立应用，不继承旧包数据）；版本号 `0.2.0`（versionCode 2）。
+
 1. **依赖精简**：未引入 Hilt / Room / Paging 3 / DataStore / Retrofit / Coil / 第三方 Markdown 库，改为：
    - 手动 `AppGraph` 依赖装配；
    - OkHttp + kotlinx.serialization `JsonElement` 手工解析（适配 Gitee 不稳定字段，如字符串数字、对象/数组二态）；
@@ -118,7 +121,7 @@ app/src/main/java/com/dsh/giteeview/
 
 ## 测试
 
-- 单元测试（`app/src/test/java/com/dsh/giteeview/CoreLogicTest.kt`，13 项）：
+- 单元测试（`app/src/test/java/com/dsh/giteelite/CoreLogicTest.kt`，13 项）：
   - 仓库/Issue/PR/提交/通知/语言占比 JSON 解析（含真实 Gitee 字段形状）
   - Markdown 块级解析（标题、代码块、任务列表、引用、表格、图片）
   - Gitee 评论 HTML 安全清洗（移除 `<script>`/`<style>`）

@@ -14,16 +14,16 @@ val signingProps = Properties().apply {
 val hasReleaseSigning = signingPropsFile.isFile && !signingProps.getProperty("storeFile").isNullOrBlank()
 
 android {
-    namespace = "com.dsh.giteeview"
+    namespace = "com.dsh.giteelite"
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.dsh.giteeview"
+        applicationId = "com.dsh.giteelite"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         resourceConfigurations += listOf("zh", "en")
     }
 

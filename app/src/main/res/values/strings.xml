@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GiteeView</string>
-    <string name="app_name_zh">码览</string>
+    <string name="app_name">Gitee 轻览</string>
+    <string name="app_name_zh">轻览</string>
 </resources>

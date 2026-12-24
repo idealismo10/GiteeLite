@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GiteeView"
+rootProject.name = "GiteeLite"
 include(":app")

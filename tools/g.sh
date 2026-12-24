@@ -7,4 +7,4 @@ export ANDROID_HOME=/opt/android-sdk
 export ANDROID_SDK_ROOT=/opt/android-sdk
 export PATH="$JAVA_HOME/bin:/opt/gradle-9.9.4/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 export GRADLE_USER_HOME=/root/.gradle
-exec flock /tmp/giteeview-gradle.lock gradle "$@"
+exec flock /tmp/giteelite-gradle.lock gradle "$@"
