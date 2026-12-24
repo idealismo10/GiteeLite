@@ -54,8 +54,10 @@ import com.dsh.giteelite.core.ui.LoadingBox
 import com.dsh.giteelite.core.ui.OfflineBanner
 import com.dsh.giteelite.core.ui.PullRow
 import com.dsh.giteelite.core.ui.RepoCard
+import com.dsh.giteelite.core.ui.OneShotRepoCard
 import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.core.ui.rememberAppHaptics
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.launch
@@ -146,13 +148,16 @@ fun MyIssuesScreen(vm: AppViewModel, state: String = "all") {
         keyOf = { it: Issue -> it.htmlUrl.ifBlank { it.number } },
         load = { p, force -> vm.repo.myIssues("all", p, force = force) },
     ) { issue ->
-        IssueRow(issue, showRepo = true, onClick = {
-            val full = issue.repoFullName
-            if (full.contains('/')) {
-                val (o, r) = full.split('/', limit = 2)
-                vm.navigate(Screen.IssueDetail(o, r, issue.number))
-            } else if (issue.htmlUrl.isNotBlank()) context.openInBrowser(issue.htmlUrl)
-        })
+        val full = issue.repoFullName
+        if (full.contains('/')) {
+            val (o, r) = full.split('/', limit = 2)
+            val card = rememberOneShotCard(vm, Screen.IssueDetail(o, r, issue.number), 0.dp, MaterialTheme.colorScheme.background)
+            IssueRow(issue, showRepo = true, modifier = card.modifier, onClick = { card.launch() })
+        } else {
+            IssueRow(issue, showRepo = true, onClick = {
+                if (issue.htmlUrl.isNotBlank()) context.openInBrowser(issue.htmlUrl)
+            })
+        }
     }
 }
 
@@ -168,13 +173,16 @@ fun MyPullsScreen(vm: AppViewModel, state: String = "all") {
         keyOf = { it: Pull -> "${it.repoFullName}_${it.number}" },
         load = { p, force -> vm.repo.myPulls("all", p, force = force) },
     ) { pull ->
-        PullRow(pull, showRepo = true, onClick = {
-            val full = pull.repoFullName
-            if (full.contains('/')) {
-                val (o, r) = full.split('/', limit = 2)
-                vm.navigate(Screen.PullDetail(o, r, pull.number))
-            } else if (pull.htmlUrl.isNotBlank()) context.openInBrowser(pull.htmlUrl)
-        })
+        val full = pull.repoFullName
+        if (full.contains('/')) {
+            val (o, r) = full.split('/', limit = 2)
+            val card = rememberOneShotCard(vm, Screen.PullDetail(o, r, pull.number), 0.dp, MaterialTheme.colorScheme.background)
+            PullRow(pull, showRepo = true, modifier = card.modifier, onClick = { card.launch() })
+        } else {
+            PullRow(pull, showRepo = true, onClick = {
+                if (pull.htmlUrl.isNotBlank()) context.openInBrowser(pull.htmlUrl)
+            })
+        }
     }
 }
 
@@ -189,9 +197,9 @@ fun MyReposScreen(vm: AppViewModel, privateOnly: Boolean = false) {
         keyOf = { it: Repo -> it.fullName },
         load = { p, force -> vm.repo.myRepos(p, force = force) },
     ) { repo ->
-        RepoCard(
-            repo,
-            onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
+        OneShotRepoCard(
+            vm = vm,
+            repo = repo,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
     }
@@ -208,9 +216,9 @@ fun MySubscriptionsScreen(vm: AppViewModel) {
         keyOf = { it: Repo -> it.fullName },
         load = { p, force -> vm.repo.mySubscriptions(p, force = force) },
     ) { repo ->
-        RepoCard(
-            repo,
-            onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
+        OneShotRepoCard(
+            vm = vm,
+            repo = repo,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
     }
@@ -240,9 +248,9 @@ fun BookmarksScreen(vm: AppViewModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(bookmarks, key = { it.fullName }) { repo ->
-                    RepoCard(
+                    OneShotRepoCard(
+                        vm = vm,
                         repo = repo,
-                        onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
                         trailing = {
                             IconButton(onClick = {
                                 val added = vm.store.toggleBookmark(repo)
@@ -292,9 +300,9 @@ fun HistoryScreen(vm: AppViewModel) {
             ) {
                 items(history, key = { it.repo.fullName }) { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        RepoCard(
+                        OneShotRepoCard(
+                            vm = vm,
                             repo = entry.repo,
-                            onClick = { vm.navigate(Screen.RepoDetail(entry.repo.owner, entry.repo.name)) },
                         )
                         Text(
                             "最近访问：${formatRelativeTime(java.time.Instant.ofEpochMilli(entry.visitedAt).atOffset(java.time.ZoneOffset.UTC).toString())}",

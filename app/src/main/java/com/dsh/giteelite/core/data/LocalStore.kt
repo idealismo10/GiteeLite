@@ -28,6 +28,12 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     val codeFontSizeSp: Int = 13,
     val hapticsEnabled: Boolean = true,
+    val oneShotEnabled: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
+    val lockTimeoutSec: Int = 60,
+    val systemNotificationsEnabled: Boolean = false,
+    val notificationSyncMinutes: Int = 30,
+    val oauthClientId: String = "",
 )
 
 data class HistoryEntry(val repo: Repo, val visitedAt: Long)
@@ -42,6 +48,9 @@ class LocalStore(context: Context) {
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _accounts = MutableStateFlow(loadAccounts())
+    val accounts: StateFlow<List<User>> = _accounts.asStateFlow()
 
     private val _account = MutableStateFlow(loadAccount())
     val account: StateFlow<User?> = _account.asStateFlow()
@@ -63,6 +72,12 @@ class LocalStore(context: Context) {
             dynamicColor = prefs.getBoolean("dynamic_color", true),
             codeFontSizeSp = prefs.getInt("code_font_size", 13).coerceIn(10, 22),
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
+            oneShotEnabled = prefs.getBoolean("one_shot_enabled", true),
+            biometricLockEnabled = prefs.getBoolean("biometric_lock_enabled", false),
+            lockTimeoutSec = prefs.getInt("lock_timeout_sec", 60),
+            systemNotificationsEnabled = prefs.getBoolean("system_notifications_enabled", false),
+            notificationSyncMinutes = prefs.getInt("notification_sync_minutes", 30).coerceIn(15, 240),
+            oauthClientId = prefs.getString("oauth_client_id", "") ?: "",
         )
     }
 
@@ -87,17 +102,121 @@ class LocalStore(context: Context) {
         _settings.value = _settings.value.copy(hapticsEnabled = enabled)
     }
 
-    // ---------- 账号摘要（非敏感） ----------
+    fun setOneShotEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("one_shot_enabled", enabled).apply()
+        _settings.value = _settings.value.copy(oneShotEnabled = enabled)
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("biometric_lock_enabled", enabled).apply()
+        _settings.value = _settings.value.copy(biometricLockEnabled = enabled)
+    }
+
+    fun setLockTimeoutSec(seconds: Int) {
+        val v = seconds.coerceIn(-1, 3600)
+        prefs.edit().putInt("lock_timeout_sec", v).apply()
+        _settings.value = _settings.value.copy(lockTimeoutSec = v)
+    }
+
+    fun setSystemNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("system_notifications_enabled", enabled).apply()
+        _settings.value = _settings.value.copy(systemNotificationsEnabled = enabled)
+    }
+
+    fun setNotificationSyncMinutes(minutes: Int) {
+        val v = minutes.coerceIn(15, 240)
+        prefs.edit().putInt("notification_sync_minutes", v).apply()
+        _settings.value = _settings.value.copy(notificationSyncMinutes = v)
+    }
+
+    fun setOAuthClientId(id: String) {
+        prefs.edit().putString("oauth_client_id", id.trim()).apply()
+        _settings.value = _settings.value.copy(oauthClientId = id.trim())
+    }
+
+    fun lastNotifiedUnread(): Int = prefs.getInt("last_notified_unread", -1)
+
+    fun setLastNotifiedUnread(unread: Int) {
+        prefs.edit().putInt("last_notified_unread", unread).apply()
+    }
+
+    fun widgetUnread(): Int = prefs.getInt("widget_unread", 0)
+
+    fun setWidgetUnread(unread: Int) {
+        prefs.edit().putInt("widget_unread", unread.coerceAtLeast(0)).apply()
+    }
+
+    // ---------- 账号摘要（非敏感，多账号） ----------
+    private fun loadAccounts(): List<User> {
+        return try {
+            val raw = prefs.getString("accounts_json", null)
+            if (raw != null) {
+                val arr = AppJson.parseToJsonElement(raw) as? JsonArray ?: return emptyList()
+                arr.mapNotNull { (it as? JsonObject)?.let { o -> runCatching { Parsers.user(o) }.getOrNull() } }
+            } else {
+                val legacy = prefs.getString("account_json", null) ?: return emptyList()
+                listOfNotNull(runCatching { Parsers.user(AppJson.parseToJsonElement(legacy) as JsonObject) }.getOrNull())
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
     private fun loadAccount(): User? {
+        val active = prefs.getString("active_account_login", null)
+        if (!active.isNullOrBlank()) {
+            _accounts.value.firstOrNull { it.login.equals(active, true) }?.let { return it }
+        }
         val raw = prefs.getString("account_json", null) ?: return null
         return try { Parsers.user(AppJson.parseToJsonElement(raw) as JsonObject) } catch (_: Exception) { null }
     }
 
+    private fun persistAccounts(list: List<User>) {
+        prefs.edit().putString("accounts_json", JsonArray(list.map { userToJson(it) }).toString()).apply()
+        _accounts.value = list
+    }
+
+    /** 添加/更新账号并设为当前账号；传 null 时仅清除当前账号（保留其他账号）。 */
     fun saveAccount(user: User?) {
-        if (user == null) prefs.edit().remove("account_json").apply()
-        else prefs.edit().putString("account_json", userToJson(user).toString()).apply()
+        if (user == null) {
+            prefs.edit().remove("account_json").remove("active_account_login").apply()
+            _account.value = null
+            return
+        }
+        val next = listOf(user) + _accounts.value.filterNot { it.login.equals(user.login, true) }
+        prefs.edit()
+            .putString("account_json", userToJson(user).toString())
+            .putString("active_account_login", user.login)
+            .apply()
+        persistAccounts(next)
         _account.value = user
     }
+
+    fun switchAccount(login: String): User? {
+        val user = _accounts.value.firstOrNull { it.login.equals(login, true) } ?: return null
+        prefs.edit()
+            .putString("account_json", userToJson(user).toString())
+            .putString("active_account_login", user.login)
+            .apply()
+        _account.value = user
+        return user
+    }
+
+    fun removeAccount(login: String) {
+        val next = _accounts.value.filterNot { it.login.equals(login, true) }
+        persistAccounts(next)
+        if (_account.value?.login.equals(login, true)) {
+            val fallback = next.firstOrNull()
+            if (fallback != null) {
+                prefs.edit().putString("account_json", userToJson(fallback).toString())
+                    .putString("active_account_login", fallback.login).apply()
+                _account.value = fallback
+            } else {
+                prefs.edit().remove("account_json").remove("active_account_login").apply()
+                _account.value = null
+            }
+        }
+    }
+
+    fun findAccount(login: String): User? = _accounts.value.firstOrNull { it.login.equals(login, true) }
 
     // ---------- 本地收藏 ----------
     private fun loadBookmarks(): List<Repo> {

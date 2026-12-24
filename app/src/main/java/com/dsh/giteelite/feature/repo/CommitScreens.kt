@@ -65,6 +65,7 @@ import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
 import com.dsh.giteelite.core.ui.statusColor
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.launch
 
@@ -128,7 +129,8 @@ fun CommitsScreen(vm: AppViewModel, owner: String, repo: String, ref: String, pa
                     items.isEmpty() -> EmptyState(title = "暂无提交", message = if (path.isNullOrBlank()) "该分支还没有提交记录。" else "该路径没有提交记录。")
                     else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                         items(items, key = { it.sha }) { commit ->
-                            CommitRow(commit, onClick = { vm.navigate(Screen.CommitDetail(owner, repo, commit.sha)) })
+                            val commitCard = rememberOneShotCard(vm, Screen.CommitDetail(owner, repo, commit.sha), 0.dp, MaterialTheme.colorScheme.background)
+                            CommitRow(commit, modifier = commitCard.modifier, onClick = { commitCard.launch() })
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         }
                         item {

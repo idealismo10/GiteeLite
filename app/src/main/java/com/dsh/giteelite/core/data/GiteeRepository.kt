@@ -54,6 +54,18 @@ enum class RepoSort(val apiValue: String, val label: String) {
     WATCHES("watches_count", "Watch 最多"), RECENT("last_push_at", "最近推送"),
 }
 
+enum class UserSort(val apiValue: String, val label: String) {
+    BEST("", "最佳匹配"), JOINED("joined_at", "注册时间"),
+}
+
+enum class IssueSort(val apiValue: String, val label: String) {
+    BEST("", "最佳匹配"), CREATED("created_at", "创建时间"), UPDATED("last_push_at", "更新时间"), NOTES("notes_count", "评论数"),
+}
+
+enum class NotificationType(val apiValue: String?, val label: String) {
+    ALL(null, "全部类型"), EVENT("event", "事件"), REFERER("referer", "@ 我"),
+}
+
 class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) {
 
     companion object {
@@ -172,18 +184,29 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
     // ---------- 搜索 ----------
     suspend fun search(
         type: SearchType, query: String, sort: RepoSort = RepoSort.BEST, language: String? = null,
+        userSort: UserSort = UserSort.BEST,
+        issueSort: IssueSort = IssueSort.BEST, issueState: String? = null, issueLabel: String? = null,
+        issueAuthor: String? = null, issueAssignee: String? = null,
         page: Int = 1, perPage: Int = PER_PAGE, force: Boolean = true,
     ): Cached<SearchResult> {
         val q = query.trim()
         if (q.isBlank()) return Cached(SearchResult())
-        val key = "search_${type.key}_${q}_${sort.apiValue}_${language.orEmpty()}_${page}_$perPage"
+        val filterKey = listOf(
+            sort.apiValue, language.orEmpty(), userSort.apiValue, issueSort.apiValue,
+            issueState.orEmpty(), issueLabel.orEmpty(), issueAuthor.orEmpty(), issueAssignee.orEmpty(),
+        ).joinToString("_")
+        val key = "search_${type.key}_${q}_${filterKey}_${page}_$perPage"
         return cached(key, 10 * 60_000L, force, { root ->
-            val objs = listOfObjects(root)
-            val total = (root as? JsonObject)?.let { (it["total_count"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() }
+            val rootObj = root as? JsonObject
+            val objs = if (type == SearchType.REPOS && rootObj != null && rootObj["data"] != null) {
+                rootObj["data"].asArrOrNull()?.objects() ?: emptyList()
+            } else listOfObjects(root)
+            val total = rootObj?.let { (it["total_count"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() }
+            val hasMore = if (total != null) page * perPage < total else objs.size >= perPage
             when (type) {
-                SearchType.REPOS -> SearchResult(repos = objs.map { Parsers.repo(it) }, totalCount = total, hasMore = objs.size >= perPage)
-                SearchType.USERS -> SearchResult(users = objs.map { Parsers.user(it) }, totalCount = total, hasMore = objs.size >= perPage)
-                SearchType.ISSUES -> SearchResult(issues = objs.map { Parsers.issue(it) }, totalCount = total, hasMore = objs.size >= perPage)
+                SearchType.REPOS -> SearchResult(repos = objs.map { Parsers.repo(it) }, totalCount = total, hasMore = hasMore)
+                SearchType.USERS -> SearchResult(users = objs.map { Parsers.user(it) }, totalCount = total, hasMore = hasMore)
+                SearchType.ISSUES -> SearchResult(issues = objs.map { Parsers.issue(it) }, totalCount = total, hasMore = hasMore)
             }
         }) {
             val params = mutableMapOf<String, String?>(
@@ -196,10 +219,32 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
                         params["order"] = "desc"
                     }
                     if (!language.isNullOrBlank()) params["language"] = language
+                    // Gitee 的 /search/repositories 目前恒返回 []；/search/repos 返回 {total_count,data} 可用
+                    try {
+                        api.getRaw("/search/repos", params)
+                    } catch (e: ApiException) {
+                        if (e.statusCode == 404) api.getRaw("/search/repositories", params) else throw e
+                    }
                 }
-                SearchType.USERS, SearchType.ISSUES -> Unit
+                SearchType.USERS -> {
+                    if (userSort != UserSort.BEST) {
+                        params["sort"] = userSort.apiValue
+                        params["order"] = "desc"
+                    }
+                    api.getRaw("/search/users", params)
+                }
+                SearchType.ISSUES -> {
+                    if (issueSort != IssueSort.BEST) {
+                        params["sort"] = issueSort.apiValue
+                        params["order"] = "desc"
+                    }
+                    if (!issueState.isNullOrBlank()) params["state"] = issueState
+                    if (!issueLabel.isNullOrBlank()) params["label"] = issueLabel
+                    if (!issueAuthor.isNullOrBlank()) params["author"] = issueAuthor
+                    if (!issueAssignee.isNullOrBlank()) params["assignee"] = issueAssignee
+                    api.getRaw("/search/issues", params)
+                }
             }
-            api.getRaw("/search/${type.key}", params)
         }
     }
 
@@ -389,8 +434,14 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
         countMem?.let { (c, t) -> countMem = c.copy(unread = unread.coerceAtLeast(0)) to t }
     }
 
-    suspend fun notifications(filter: NotificationFilter, page: Int = 1, perPage: Int = 30, force: Boolean = false): Cached<Paged<NotificationThread>> = withContext(Dispatchers.IO) {
-        val key = "notifications_${filter.key}_${page}_$perPage"
+    suspend fun notifications(
+        filter: NotificationFilter,
+        type: NotificationType = NotificationType.ALL,
+        page: Int = 1,
+        perPage: Int = 30,
+        force: Boolean = false,
+    ): Cached<Paged<NotificationThread>> = withContext(Dispatchers.IO) {
+        val key = "notifications_${filter.key}_${type.apiValue.orEmpty()}_${page}_$perPage"
         val now = System.currentTimeMillis()
         val mem = notifMem[key]
         if (!force && mem != null && now - mem.second < 60_000) {
@@ -404,6 +455,7 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
                 "page" to page.toString(), "per_page" to perPage.toString(),
                 "unread" to if (filter == NotificationFilter.UNREAD) "true" else null,
                 "participating" to if (filter == NotificationFilter.PARTICIPATING) "true" else null,
+                "type" to type.apiValue,
             ))
             val root = parse(raw)
             val objs = listOfObjects(root)
@@ -470,6 +522,108 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
         notifMem.clear()
         locallyRead.clear()
         countMem = null
+    }
+
+    // ---------- 写操作（用户主动触发；白名单见 GiteeApi.isWriteAllowed） ----------
+    suspend fun isStarred(owner: String, repo: String): Boolean = withContext(Dispatchers.IO) {
+        api.getStatus("/user/starred/${enc(owner)}/${enc(repo)}") == 204
+    }
+
+    suspend fun setStarred(owner: String, repo: String, starred: Boolean) = withContext(Dispatchers.IO) {
+        val path = "/user/starred/${enc(owner)}/${enc(repo)}"
+        if (starred) api.writeForm("PUT", path) else api.writeForm("DELETE", path)
+    }
+
+    suspend fun isWatched(owner: String, repo: String): Boolean = withContext(Dispatchers.IO) {
+        api.getStatus("/user/subscriptions/${enc(owner)}/${enc(repo)}") == 204
+    }
+
+    suspend fun setWatched(owner: String, repo: String, watched: Boolean) = withContext(Dispatchers.IO) {
+        val path = "/user/subscriptions/${enc(owner)}/${enc(repo)}"
+        if (watched) api.writeForm("PUT", path, mapOf("watch_type" to "watching"))
+        else api.writeForm("DELETE", path)
+    }
+
+    suspend fun forkRepo(owner: String, repo: String): Repo? = withContext(Dispatchers.IO) {
+        val el = api.writeForm("POST", "${repoPath(owner, repo)}/forks")
+        el.asObjOrNull()?.let { runCatching { Parsers.repo(it) }.getOrNull() }
+    }
+
+    suspend fun isFollowing(username: String): Boolean = withContext(Dispatchers.IO) {
+        api.getStatus("/user/following/${enc(username)}") == 204
+    }
+
+    suspend fun setFollowing(username: String, following: Boolean) = withContext(Dispatchers.IO) {
+        val path = "/user/following/${enc(username)}"
+        if (following) api.writeForm("PUT", path) else api.writeForm("DELETE", path)
+    }
+
+    suspend fun createIssue(owner: String, repo: String, title: String, body: String): Issue? = withContext(Dispatchers.IO) {
+        val el = api.writeForm(
+            "POST", "/repos/${enc(owner)}/issues",
+            mapOf("repo" to repo, "title" to title.trim(), "body" to body),
+        )
+        el.asObjOrNull()?.let { runCatching { Parsers.issue(it) }.getOrNull() }
+    }
+
+    suspend fun updateIssueState(owner: String, repo: String, number: String, state: String) = withContext(Dispatchers.IO) {
+        api.writeForm(
+            "PATCH", "/repos/${enc(owner)}/issues/${enc(number)}",
+            mapOf("repo" to repo, "state" to state),
+        )
+    }
+
+    suspend fun addIssueComment(owner: String, repo: String, number: String, body: String): Comment? = withContext(Dispatchers.IO) {
+        val el = api.writeForm(
+            "POST", "${repoPath(owner, repo)}/issues/${enc(number)}/comments",
+            mapOf("body" to body),
+        )
+        el.asObjOrNull()?.let { runCatching { Parsers.comment(it) }.getOrNull() }
+    }
+
+    suspend fun addPullComment(owner: String, repo: String, number: Int, body: String): Comment? = withContext(Dispatchers.IO) {
+        val el = api.writeForm(
+            "POST", "${repoPath(owner, repo)}/pulls/$number/comments",
+            mapOf("body" to body),
+        )
+        el.asObjOrNull()?.let { runCatching { Parsers.comment(it) }.getOrNull() }
+    }
+
+    suspend fun updatePullState(owner: String, repo: String, number: Int, state: String) = withContext(Dispatchers.IO) {
+        api.writeForm("PATCH", "${repoPath(owner, repo)}/pulls/$number", mapOf("state" to state))
+    }
+
+    suspend fun mergePull(owner: String, repo: String, number: Int, method: String = "merge") = withContext(Dispatchers.IO) {
+        api.writeForm(
+            "PUT", "${repoPath(owner, repo)}/pulls/$number/merge",
+            mapOf("merge_method" to method),
+        )
+    }
+
+    suspend fun reviewPull(owner: String, repo: String, number: Int, force: Boolean = false) = withContext(Dispatchers.IO) {
+        api.writeForm("POST", "${repoPath(owner, repo)}/pulls/$number/review", mapOf("force" to force.toString()))
+    }
+
+    suspend fun testPull(owner: String, repo: String, number: Int, force: Boolean = false) = withContext(Dispatchers.IO) {
+        api.writeForm("POST", "${repoPath(owner, repo)}/pulls/$number/test", mapOf("force" to force.toString()))
+    }
+
+    suspend fun createPull(
+        owner: String, repo: String, title: String, head: String, base: String, body: String = "",
+    ): Pull? = withContext(Dispatchers.IO) {
+        val el = api.writeForm(
+            "POST", "${repoPath(owner, repo)}/pulls",
+            mapOf("title" to title.trim(), "head" to head.trim(), "base" to base.trim(), "body" to body),
+        )
+        el.asObjOrNull()?.let { runCatching { Parsers.pull(it) }.getOrNull() }
+    }
+
+    suspend fun setIssueLabels(owner: String, repo: String, number: String, labels: List<String>) = withContext(Dispatchers.IO) {
+        api.writeJsonArray("PUT", "${repoPath(owner, repo)}/issues/${enc(number)}/labels", labels)
+    }
+
+    suspend fun setPullLabels(owner: String, repo: String, number: Int, labels: List<String>) = withContext(Dispatchers.IO) {
+        api.writeJsonArray("PUT", "${repoPath(owner, repo)}/pulls/$number/labels", labels)
     }
 
     // ---------- 图片鉴权头 ----------

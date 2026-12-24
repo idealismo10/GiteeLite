@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsh.giteelite.AppViewModel
 import com.dsh.giteelite.core.model.Repo
 import com.dsh.giteelite.core.model.User
@@ -53,6 +54,7 @@ import com.dsh.giteelite.core.ui.ErrorState
 import com.dsh.giteelite.core.ui.LoadMoreFooter
 import com.dsh.giteelite.core.ui.LoadingBox
 import com.dsh.giteelite.core.ui.RepoCard
+import com.dsh.giteelite.core.ui.OneShotRepoCard
 import com.dsh.giteelite.core.ui.SectionHeader
 import com.dsh.giteelite.core.ui.StatItem
 import com.dsh.giteelite.core.ui.copyText
@@ -79,6 +81,10 @@ fun UserProfileScreen(vm: AppViewModel, login: String) {
     var hasMore by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var following by remember { mutableStateOf<Boolean?>(null) }
+    var followBusy by remember { mutableStateOf(false) }
+    var followerDelta by remember { mutableIntStateOf(0) }
+    val myAccount by vm.account.collectAsStateWithLifecycle()
 
     suspend fun load(force: Boolean) {
         if (force) refreshing = true else if (user == null) loading = true
@@ -119,7 +125,10 @@ fun UserProfileScreen(vm: AppViewModel, login: String) {
         finally { loadingMore = false }
     }
 
-    LaunchedEffect(login) { load(false) }
+    LaunchedEffect(login) {
+        load(false)
+        following = runCatching { vm.repo.isFollowing(login) }.getOrNull()
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -169,7 +178,7 @@ fun UserProfileScreen(vm: AppViewModel, login: String) {
                                     }
                                     if (u.bio.isNotBlank()) Text(u.bio, style = MaterialTheme.typography.bodyMedium)
                                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                        StatItem(u.followers, "粉丝")
+                                        StatItem((u.followers + followerDelta).coerceAtLeast(0), "粉丝")
                                         StatItem(u.following, "关注")
                                         StatItem(u.publicRepos, "公开仓库")
                                     }
@@ -178,8 +187,36 @@ fun UserProfileScreen(vm: AppViewModel, login: String) {
                                     if (!u.blog.isNullOrBlank()) {
                                         InfoLine(AppIcons.Link, u.blog ?: "", onClick = { context.openInBrowser(u.blog ?: "") })
                                     }
-                                    OutlinedButton(onClick = { context.openInBrowser(u.htmlUrl.ifBlank { "https://gitee.com/${u.login}" }) }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("在 Gitee 打开主页")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (!u.login.equals(myAccount?.login, true)) {
+                                            val isFollowing = following == true
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (followBusy) return@OutlinedButton
+                                                    val target = !isFollowing
+                                                    followBusy = true
+                                                    scope.launch {
+                                                        try {
+                                                            vm.repo.setFollowing(u.login, target)
+                                                            following = target
+                                                            followerDelta = if (target) 1 else -1
+                                                            haptics.toggle(target)
+                                                        } catch (e: ApiException) {
+                                                            haptics.reject()
+                                                        } catch (e: Exception) {
+                                                            haptics.reject()
+                                                        } finally {
+                                                            followBusy = false
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !followBusy,
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text(if (isFollowing) "已关注" else "关注") }
+                                        }
+                                        OutlinedButton(onClick = { context.openInBrowser(u.htmlUrl.ifBlank { "https://gitee.com/${u.login}" }) }, modifier = Modifier.weight(1f)) {
+                                            Text("在 Gitee 打开主页")
+                                        }
                                     }
                                 }
                             }
@@ -193,7 +230,7 @@ fun UserProfileScreen(vm: AppViewModel, login: String) {
                             repos.isEmpty() -> item { EmptyState(title = "暂无公开仓库") }
                             else -> {
                                 items(repos, key = { it.fullName }) { r ->
-                                    RepoCard(r, onClick = { haptics.tick(); vm.navigate(Screen.RepoDetail(r.owner, r.name)) })
+                                    OneShotRepoCard(vm = vm, repo = r)
                                 }
                                 item { LoadMoreFooter(loadingMore, reposError, hasMore, onRetry = { scope.launch { loadMoreRepos() } }) }
                             }

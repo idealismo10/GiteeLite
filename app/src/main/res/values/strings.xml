@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">Gitee 轻览</string>
     <string name="app_name_zh">轻览</string>
+    <string name="widget_description">显示未读通知数与搜索/通知/收藏快捷入口</string>
+    <string name="shortcut_search">搜索仓库</string>
+    <string name="shortcut_notifications">通知</string>
+    <string name="shortcut_bookmarks">本地收藏</string>
+    <string name="shortcut_my_repos">我的仓库</string>
 </resources>

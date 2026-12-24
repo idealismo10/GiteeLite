@@ -69,6 +69,7 @@ import com.dsh.giteelite.core.ui.formatBytes
 import com.dsh.giteelite.core.ui.formatDateTime
 import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -201,12 +202,19 @@ fun RepoCodeTab(vm: AppViewModel, repo: Repo) {
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
                         items(visible, key = { it.path }) { item ->
-                            ContentRow(item) {
-                                haptics.tick()
-                                when (item.type) {
-                                    "dir" -> path = if (path.isBlank()) item.path else "$path/${item.name}"
-                                    else -> vm.navigate(Screen.FileViewer(repo.owner, repo.name, item.path, ref))
+                            if (item.type == "dir") {
+                                ContentRow(item) {
+                                    haptics.tick()
+                                    path = if (path.isBlank()) item.path else "$path/${item.name}"
                                 }
+                            } else {
+                                val fileCard = rememberOneShotCard(
+                                    vm,
+                                    Screen.FileViewer(repo.owner, repo.name, item.path, ref),
+                                    radiusDp = 0.dp,
+                                    fillColor = MaterialTheme.colorScheme.background,
+                                )
+                                ContentRow(item, modifier = fileCard.modifier) { fileCard.launch() }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), modifier = Modifier.padding(start = 52.dp))
                         }
@@ -241,9 +249,9 @@ fun RepoCodeTab(vm: AppViewModel, repo: Repo) {
 }
 
 @Composable
-private fun ContentRow(item: ContentItem, onClick: () -> Unit) {
+private fun ContentRow(item: ContentItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

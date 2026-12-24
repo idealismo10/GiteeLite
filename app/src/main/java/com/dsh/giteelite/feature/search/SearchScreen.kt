@@ -25,10 +25,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +62,8 @@ import com.dsh.giteelite.GiteeLiteApp
 import com.dsh.giteelite.core.data.Cached
 import com.dsh.giteelite.core.data.RepoSort
 import com.dsh.giteelite.core.data.SearchType
+import com.dsh.giteelite.core.data.UserSort
+import com.dsh.giteelite.core.data.IssueSort
 import com.dsh.giteelite.core.model.Issue
 import com.dsh.giteelite.core.model.SearchResult
 import com.dsh.giteelite.core.model.User
@@ -70,9 +74,11 @@ import com.dsh.giteelite.core.ui.ErrorState
 import com.dsh.giteelite.core.ui.IssueRow
 import com.dsh.giteelite.core.ui.LoadMoreFooter
 import com.dsh.giteelite.core.ui.RepoCard
+import com.dsh.giteelite.core.ui.OneShotRepoCard
 import com.dsh.giteelite.core.ui.SelectionSheet
 import com.dsh.giteelite.core.ui.SheetOption
 import com.dsh.giteelite.core.ui.openInBrowser
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.core.ui.rememberAppHaptics
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.Job
@@ -88,6 +94,12 @@ data class SearchUiState(
     val type: SearchType = SearchType.REPOS,
     val sort: RepoSort = RepoSort.BEST,
     val language: String? = null,
+    val userSort: UserSort = UserSort.BEST,
+    val issueSort: IssueSort = IssueSort.BEST,
+    val issueState: String? = null,
+    val issueLabel: String = "",
+    val issueAuthor: String = "",
+    val issueAssignee: String = "",
     val results: SearchResult = SearchResult(),
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -115,7 +127,12 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clear() {
         job?.cancel()
-        _state.value = SearchUiState(type = _state.value.type, sort = _state.value.sort, language = _state.value.language)
+        val cur = _state.value
+        _state.value = SearchUiState(
+            type = cur.type, sort = cur.sort, language = cur.language,
+            userSort = cur.userSort, issueSort = cur.issueSort, issueState = cur.issueState,
+            issueLabel = cur.issueLabel, issueAuthor = cur.issueAuthor, issueAssignee = cur.issueAssignee,
+        )
     }
 
     fun setType(type: SearchType) {
@@ -133,6 +150,29 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     fun setLanguage(lang: String?) {
         if (_state.value.language == lang) return
         _state.update { it.copy(language = lang) }
+        if (_state.value.searched) submit(_state.value.submitted)
+    }
+
+    fun setUserSort(sort: UserSort) {
+        if (_state.value.userSort == sort) return
+        _state.update { it.copy(userSort = sort) }
+        if (_state.value.searched) submit(_state.value.submitted)
+    }
+
+    fun setIssueSort(sort: IssueSort) {
+        if (_state.value.issueSort == sort) return
+        _state.update { it.copy(issueSort = sort) }
+        if (_state.value.searched) submit(_state.value.submitted)
+    }
+
+    fun setIssueState(state: String?) {
+        if (_state.value.issueState == state) return
+        _state.update { it.copy(issueState = state) }
+        if (_state.value.searched) submit(_state.value.submitted)
+    }
+
+    fun setIssueFilters(label: String, author: String, assignee: String) {
+        _state.update { it.copy(issueLabel = label.trim(), issueAuthor = author.trim(), issueAssignee = assignee.trim()) }
         if (_state.value.searched) submit(_state.value.submitted)
     }
 
@@ -170,12 +210,22 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
                     query = snapshot.submitted,
                     sort = snapshot.sort,
                     language = snapshot.language,
+                    userSort = snapshot.userSort,
+                    issueSort = snapshot.issueSort,
+                    issueState = snapshot.issueState,
+                    issueLabel = snapshot.issueLabel.takeIf { it.isNotBlank() },
+                    issueAuthor = snapshot.issueAuthor.takeIf { it.isNotBlank() },
+                    issueAssignee = snapshot.issueAssignee.takeIf { it.isNotBlank() },
                     page = page,
                     force = true,
                 )
                 val res = cached.value
                 _state.update { cur ->
-                    if (cur.submitted != snapshot.submitted || cur.type != snapshot.type || cur.sort != snapshot.sort || cur.language != snapshot.language) cur
+                    if (cur.submitted != snapshot.submitted || cur.type != snapshot.type || cur.sort != snapshot.sort ||
+                        cur.language != snapshot.language || cur.userSort != snapshot.userSort || cur.issueSort != snapshot.issueSort ||
+                        cur.issueState != snapshot.issueState || cur.issueLabel != snapshot.issueLabel ||
+                        cur.issueAuthor != snapshot.issueAuthor || cur.issueAssignee != snapshot.issueAssignee
+                    ) cur
                     else {
                         val merged = if (append) SearchResult(
                             repos = (cur.results.repos + res.repos).distinctBy { it.fullName },
@@ -214,6 +264,7 @@ fun SearchRoot(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberAppHaptics()
     var showLangSheet by remember { mutableStateOf(false) }
+    var showIssueFilter by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // 从其他入口带查询词进入
@@ -285,6 +336,31 @@ fun SearchRoot(vm: AppViewModel) {
                             )
                         }
                     }
+                } else if (state.type == SearchType.USERS) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
+                        items(UserSort.entries.toList()) { sort ->
+                            FilterChip(selected = state.userSort == sort, onClick = { haptics.tick(); svm.setUserSort(sort) }, label = { Text(sort.label) })
+                        }
+                    }
+                } else if (state.type == SearchType.ISSUES) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
+                        items(IssueSort.entries.toList()) { sort ->
+                            FilterChip(selected = state.issueSort == sort, onClick = { haptics.tick(); svm.setIssueSort(sort) }, label = { Text(sort.label) })
+                        }
+                        item {
+                            FilterChip(selected = state.issueState == null, onClick = { haptics.tick(); svm.setIssueState(null) }, label = { Text("全部状态") })
+                        }
+                        item {
+                            FilterChip(selected = state.issueState == "open", onClick = { haptics.tick(); svm.setIssueState("open") }, label = { Text("开启") })
+                        }
+                        item {
+                            FilterChip(selected = state.issueState == "closed", onClick = { haptics.tick(); svm.setIssueState("closed") }, label = { Text("已关闭") })
+                        }
+                        item {
+                            val hasExtra = state.issueLabel.isNotBlank() || state.issueAuthor.isNotBlank() || state.issueAssignee.isNotBlank()
+                            FilterChip(selected = hasExtra, onClick = { haptics.tick(); showIssueFilter = true }, label = { Text(if (hasExtra) "筛选（已设置）" else "标签/作者/负责人") })
+                        }
+                    }
                 }
             }
 
@@ -308,19 +384,28 @@ fun SearchRoot(vm: AppViewModel) {
                             svm.submit(term)
                         },
                         onClear = { vm.store.clearSearchHistory() },
+                        onRemove = { vm.store.removeSearchHistory(it) },
                     )
                 }
                 else -> {
                     val isEmpty = state.results.repos.isEmpty() && state.results.users.isEmpty() && state.results.issues.isEmpty()
                     if (isEmpty && !state.loadingMore) {
-                        EmptyState(
-                            title = "没有找到结果",
-                            message = when (state.type) {
-                                SearchType.REPOS -> "没有匹配的仓库。Gitee 仓库搜索接口可能暂未返回数据，可尝试「最佳匹配」或切换用户 / Issue 搜索。"
-                                SearchType.USERS -> "没有匹配的用户，换个关键词试试。"
-                                SearchType.ISSUES -> "没有匹配的 Issue，换个关键词试试。"
-                            },
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyState(
+                                title = "没有找到结果",
+                                message = when (state.type) {
+                                    SearchType.REPOS -> "没有匹配的仓库，换个关键词试试，或切换用户 / Issue 搜索。"
+                                    SearchType.USERS -> "没有匹配的用户，换个关键词试试。"
+                                    SearchType.ISSUES -> "没有匹配的 Issue，换个关键词试试；PR / 提交搜索暂不支持（Gitee 无公开接口）。"
+                                },
+                            )
+                            if (state.type == SearchType.REPOS) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    TextButton(onClick = { haptics.tick(); svm.setType(SearchType.USERS) }) { Text("改搜用户") }
+                                    TextButton(onClick = { haptics.tick(); svm.setType(SearchType.ISSUES) }) { Text("改搜 Issue") }
+                                }
+                            }
+                        }
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -341,26 +426,28 @@ fun SearchRoot(vm: AppViewModel) {
                             when (state.type) {
                                 SearchType.REPOS -> items(state.results.repos, key = { "sr_${it.fullName}" }) { repo ->
                                     Box(Modifier.padding(horizontal = 16.dp)) {
-                                        RepoCard(
+                                        OneShotRepoCard(
+                                            vm = vm,
                                             repo = repo,
-                                            onClick = { haptics.tick(); vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
                                             onOwnerClick = { vm.navigate(Screen.UserProfile(repo.owner)) },
                                         )
                                     }
                                 }
                                 SearchType.USERS -> items(state.results.users, key = { "su_${it.login}" }) { user ->
-                                    UserSearchCard(user, onClick = { haptics.tick(); vm.navigate(Screen.UserProfile(user.login)) })
+                                    val card = rememberOneShotCard(vm, Screen.UserProfile(user.login))
+                                    UserSearchCard(user, onClick = { card.launch() }, modifier = card.modifier)
                                 }
                                 SearchType.ISSUES -> items(state.results.issues, key = { "si_${it.htmlUrl}_${it.number}" }) { issue ->
-                                    IssueRow(issue = issue, showRepo = true, onClick = {
-                                        haptics.tick()
-                                        val target = parseIssueRepo(issue)
-                                        if (target != null) {
-                                            vm.navigate(Screen.IssueDetail(target.first, target.second, issue.number))
-                                        } else if (issue.htmlUrl.isNotBlank()) {
-                                            context.openInBrowser(issue.htmlUrl)
-                                        }
-                                    })
+                                    val target = remember(issue.htmlUrl) { parseIssueRepo(issue) }
+                                    if (target != null) {
+                                        val card = rememberOneShotCard(vm, Screen.IssueDetail(target.first, target.second, issue.number), 0.dp, MaterialTheme.colorScheme.background)
+                                        IssueRow(issue = issue, showRepo = true, modifier = card.modifier, onClick = { card.launch() })
+                                    } else {
+                                        IssueRow(issue = issue, showRepo = true, onClick = {
+                                            haptics.tick()
+                                            if (issue.htmlUrl.isNotBlank()) context.openInBrowser(issue.htmlUrl)
+                                        })
+                                    }
                                 }
                             }
                             item {
@@ -376,6 +463,36 @@ fun SearchRoot(vm: AppViewModel) {
                 }
             }
         }
+    }
+
+    if (showIssueFilter) {
+        var label by remember { mutableStateOf(state.issueLabel) }
+        var author by remember { mutableStateOf(state.issueAuthor) }
+        var assignee by remember { mutableStateOf(state.issueAssignee) }
+        AlertDialog(
+            onDismissRequest = { showIssueFilter = false },
+            title = { Text("Issue 筛选") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("标签（label）") }, singleLine = true)
+                    OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("创建者（username）") }, singleLine = true)
+                    OutlinedTextField(value = assignee, onValueChange = { assignee = it }, label = { Text("负责人（username）") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showIssueFilter = false
+                    haptics.tick()
+                    svm.setIssueFilters(label, author, assignee)
+                }) { Text("应用") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showIssueFilter = false
+                    svm.setIssueFilters("", "", "")
+                }) { Text("清空") }
+            },
+        )
     }
 
     if (showLangSheet) {
@@ -397,7 +514,7 @@ fun SearchRoot(vm: AppViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchHistoryArea(history: List<String>, onPick: (String) -> Unit, onClear: () -> Unit) {
+private fun SearchHistoryArea(history: List<String>, onPick: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit) {
     val haptics = rememberAppHaptics()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -406,7 +523,7 @@ private fun SearchHistoryArea(history: List<String>, onPick: (String) -> Unit, o
         }
         if (history.isEmpty()) {
             Text(
-                "输入关键词后按回车或键盘上的搜索键。支持仓库、用户、Issue 搜索；不支持 is:open、label: 等 GitHub 限定符，也不做全站代码搜索。",
+                "输入关键词后按回车或键盘上的搜索键。支持仓库、用户、Issue 搜索；Gitee 无公开 PR / 提交 / 全站代码搜索接口，也不支持 GitHub 式限定符。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -414,7 +531,18 @@ private fun SearchHistoryArea(history: List<String>, onPick: (String) -> Unit, o
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 history.forEach { term ->
-                    SuggestionChip(onClick = { haptics.tick(); onPick(term) }, label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    InputChip(
+                        selected = false,
+                        onClick = { haptics.tick(); onPick(term) },
+                        label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Default.Clear,
+                                contentDescription = "删除搜索历史 $term",
+                                modifier = Modifier.size(16.dp).clickable { haptics.tick(); onRemove(term) },
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -428,8 +556,8 @@ private fun SearchHistoryArea(history: List<String>, onPick: (String) -> Unit, o
 }
 
 @Composable
-private fun UserSearchCard(user: User, onClick: () -> Unit) {
-    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+private fun UserSearchCard(user: User, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).then(modifier)) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(user.avatarUrl, user.login, 46.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

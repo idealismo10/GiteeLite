@@ -59,13 +59,23 @@ fun JsonElement?.asArrOrNull(): JsonArray? = this as? JsonArray
 
 fun JsonArray.objects(): List<JsonObject> = filterIsInstance<JsonObject>()
 
-fun parseTimeOrNull(s: String?): java.time.OffsetDateTime? = try {
-    if (s.isNullOrBlank()) null else java.time.OffsetDateTime.parse(s)
-} catch (_: Exception) {
-    try {
-        if (s.isNullOrBlank()) null else java.time.Instant.parse(s).atOffset(java.time.ZoneOffset.UTC)
+fun parseTimeOrNull(s: String?): java.time.OffsetDateTime? {
+    if (s.isNullOrBlank()) return null
+    val t = s.trim()
+    // Gitee /search/repos 返回 "yyyy-MM-dd HH:mm:ss"（北京时间，无时区）
+    if (t.length >= 19 && t[10] == ' ' && !t.contains('T')) {
+        try {
+            return java.time.OffsetDateTime.parse(t.replace(' ', 'T') + "+08:00")
+        } catch (_: Exception) { }
+    }
+    return try {
+        java.time.OffsetDateTime.parse(t)
     } catch (_: Exception) {
-        null
+        try {
+            java.time.Instant.parse(t).atOffset(java.time.ZoneOffset.UTC)
+        } catch (_: Exception) {
+            null
+        }
     }
 }
 
@@ -92,15 +102,24 @@ object Parsers {
     )
 
     fun repo(o: JsonObject): Repo {
-        val fullName = o.str("full_name") ?: o.str("path") ?: ""
         val ns = o.obj("namespace")
         val ownerObj = o.obj("owner")
+        val explicitOwner = o.str("owner")?.takeIf { it.isNotBlank() }
+        // 兼容两种形状：标准 repo（full_name/namespace/owner 对象）与 /search/repos（owner/path/title/url/stars/forks）
+        val fullName = o.str("full_name")
+            ?: if (explicitOwner != null) {
+                val namePart = o.str("path") ?: o.str("name") ?: o.str("title")?.substringAfter('/', "")
+                if (!namePart.isNullOrBlank()) "$explicitOwner/${namePart.trimStart('/')}" else o.str("title") ?: ""
+            } else {
+                o.str("title")?.takeIf { it.contains('/') } ?: o.str("path") ?: ""
+            }
         // 路由与展示以 full_name 前缀为准：部分仓库的 namespace.path 是历史命名空间（如 dromara/hutool）。
         val owner = fullName.substringBefore('/', "").takeIf { it.isNotBlank() }
             ?: ns?.str("path")?.takeIf { it.isNotBlank() }
             ?: ownerObj?.str("login")?.takeIf { it.isNotBlank() }
-            ?: o.str("owner") ?: ""
-        val rawHtml = o.strOr("html_url", "")
+            ?: explicitOwner ?: ""
+        val rawHtml = (o.str("html_url") ?: o.str("url") ?: "")
+            .let { if (it.contains("/api/v5/repos/")) it.replace("/api/v5/repos/", "/") else it }
         val webHtml = rawHtml.trimEnd('/').removeSuffix(".git")
         val license = when (val l = o.get("license")) {
             is JsonPrimitive -> l.content
@@ -124,12 +143,13 @@ object Parsers {
             defaultBranch = o.strOr("default_branch", "master"),
             isPrivate = o.bool("private") ?: false,
             fork = o.bool("fork") ?: false,
-            stars = o.int("stargazers_count") ?: 0,
-            forks = o.int("forks_count") ?: 0,
+            stars = o.int("stargazers_count") ?: o.int("stars") ?: 0,
+            forks = o.int("forks_count") ?: o.int("forks") ?: 0,
             watchers = o.int("watchers_count") ?: 0,
             openIssues = o.int("open_issues_count") ?: 0,
-            language = o.str("language")?.takeIf { it.isNotBlank() },
-            pushedAt = o.str("pushed_at"),
+            language = o.str("language")?.takeIf { it.isNotBlank() }
+                ?: o.arr("languages")?.firstOrNull()?.let { (it as? JsonPrimitive)?.content }?.takeIf { it.isNotBlank() },
+            pushedAt = o.str("pushed_at") ?: o.str("last_push_at"),
             updatedAt = o.str("updated_at"),
             createdAt = o.str("created_at"),
             license = license,

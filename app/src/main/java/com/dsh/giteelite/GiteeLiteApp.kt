@@ -12,7 +12,7 @@ import com.dsh.giteelite.core.ui.ImageLoader
 class SessionTokenHolder : TokenProvider {
     @Volatile var token: String? = null
     @Volatile var pending: String? = null
-    override fun currentToken(): String? = token ?: pending
+    override fun currentToken(): String? = pending ?: token
 }
 
 class AppGraph(context: Context) {

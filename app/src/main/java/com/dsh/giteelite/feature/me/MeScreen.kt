@@ -42,6 +42,8 @@ import com.dsh.giteelite.core.ui.Avatar
 import com.dsh.giteelite.core.ui.StatItem
 import com.dsh.giteelite.core.ui.TagPill
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
+import com.dsh.giteelite.core.ui.rememberOneShotLauncher
 import com.dsh.giteelite.navigation.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,9 +81,10 @@ fun MeRoot(vm: AppViewModel) {
                         Text("正在加载账号…", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
+                    val accountCard = rememberOneShotCard(vm, Screen.UserProfile(u.login))
                     OutlinedCard(
-                        onClick = { haptics.tick(); vm.navigate(Screen.UserProfile(u.login)) },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { accountCard.launch() },
+                        modifier = Modifier.fillMaxWidth().then(accountCard.modifier),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -113,36 +116,39 @@ fun MeRoot(vm: AppViewModel) {
 
             item { GroupTitle("工作与消息") }
             item {
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                // 整张卡片作为一镜到底源快照：卡片自身不透明且带圆角/描边，返回时整卡落位，避免单行透明文字重影
+                val workCard = rememberOneShotLauncher(vm, radiusDp = 12.dp)
+                OutlinedCard(Modifier.fillMaxWidth().then(workCard.modifier)) {
                     Column {
                         MeEntry(
                             icon = Icons.Default.Notifications,
                             title = "通知",
                             subtitle = "全部 / 未读 / 参与 · 标为已读",
                             badge = unread?.takeIf { it > 0 }?.let { if (it > 99) "99+" else it.toString() },
-                            onClick = { vm.navigate(Screen.Notifications()) },
+                            onClick = { workCard.launch(Screen.Notifications()) },
                         )
                         MeDivider()
-                        MeEntry(AppIcons.Folder, "我的仓库", "包含私有仓库，按最近更新排序", onClick = { vm.navigate(Screen.MyRepos()) })
+                        MeEntry(AppIcons.Folder, "我的仓库", "包含私有仓库，按最近更新排序", onClick = { workCard.launch(Screen.MyRepos()) })
                         MeDivider()
-                        MeEntry(AppIcons.Issue, "我的 Issue", "我创建或参与的 Issue", onClick = { vm.navigate(Screen.MyIssues()) })
+                        MeEntry(AppIcons.Issue, "我的 Issue", "我创建或参与的 Issue", onClick = { workCard.launch(Screen.MyIssues()) })
                         MeDivider()
-                        MeEntry(AppIcons.PullRequest, "我的 PR", "我提交的 Pull Request", onClick = { vm.navigate(Screen.MyPulls()) })
+                        MeEntry(AppIcons.PullRequest, "我的 PR", "我提交的 Pull Request", onClick = { workCard.launch(Screen.MyPulls()) })
                         MeDivider()
-                        MeEntry(AppIcons.Bookmark, "我 Watch 的", "我关注的仓库", onClick = { vm.navigate(Screen.MySubscriptions) })
+                        MeEntry(AppIcons.Bookmark, "我 Watch 的", "我关注的仓库", onClick = { workCard.launch(Screen.MySubscriptions) })
                     }
                 }
             }
 
             item { GroupTitle("本机数据") }
             item {
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                val localCard = rememberOneShotLauncher(vm, radiusDp = 12.dp)
+                OutlinedCard(Modifier.fillMaxWidth().then(localCard.modifier)) {
                     Column {
-                        MeEntry(AppIcons.BookmarkBorder, "本地收藏", "${bookmarks.size} 个仓库，仅保存在本机", onClick = { vm.navigate(Screen.Bookmarks) })
+                        MeEntry(AppIcons.BookmarkBorder, "本地收藏", "${bookmarks.size} 个仓库，仅保存在本机", onClick = { localCard.launch(Screen.Bookmarks) })
                         MeDivider()
-                        MeEntry(AppIcons.History, "浏览历史", "${history.size} 条记录，仅保存在本机", onClick = { vm.navigate(Screen.History) })
+                        MeEntry(AppIcons.History, "浏览历史", "${history.size} 条记录，仅保存在本机", onClick = { localCard.launch(Screen.History) })
                         MeDivider()
-                        MeEntry(Icons.Default.Settings, "设置", "外观、存储、账号与关于", onClick = { vm.navigate(Screen.Settings) })
+                        MeEntry(Icons.Default.Settings, "设置", "外观、存储、账号与关于", onClick = { localCard.launch(Screen.Settings) })
                     }
                 }
             }
@@ -175,11 +181,12 @@ private fun MeEntry(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     badge: String? = null,
 ) {
     val haptics = rememberAppHaptics()
     Row(
-        Modifier.fillMaxWidth().clickable { haptics.tick(); onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().clickable { haptics.tick(); onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))

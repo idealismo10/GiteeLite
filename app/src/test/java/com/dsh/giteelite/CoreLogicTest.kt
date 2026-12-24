@@ -207,6 +207,15 @@ class CoreLogicTest {
     }
 
     @Test
+    fun linkedImageBlocksPreserveOuterLink() {
+        val md = "[![Install MCP Server](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=gitee-ent&config=eyJ%3D%3D)"
+        val img = MarkdownParser.parse(md).filterIsInstance<MdBlock.Image>().single()
+        assertEquals("Install MCP Server", img.alt)
+        assertEquals("https://cursor.com/deeplink/mcp-install-dark.svg", img.url)
+        assertEquals("https://cursor.com/en/install-mcp?name=gitee-ent&config=eyJ%3D%3D", img.linkUrl)
+    }
+
+    @Test
     fun normalizeHtmlConvertsGiteeCommentsSafely() {
         val html = """<p>感谢提交 <a href="https://gitee.com/x">链接</a><br/>第二行</p><script>alert(1)</script>"""
         val md = MarkdownParser.normalizeHtml(html)
@@ -265,13 +274,96 @@ class CoreLogicTest {
     fun htmlLinkedImagesBecomeMarkdownImages() {
         val html = """<p align="center"><a href="https://hutool.cn/"><img src="https://x/logo.jpg" alt="logo" width="45%"></a></p><p><strong>Bold</strong> and <a href="https://y">site</a></p>"""
         val md = MarkdownParser.normalizeHtml(html)
-        assertTrue(md.contains("![logo](https://x/logo.jpg)"))
-        assertFalse(md.contains("[!["))
+        assertTrue(md.contains("[![logo](https://x/logo.jpg)](https://hutool.cn/)"))
         assertTrue(md.contains("**Bold**"))
         assertTrue(md.contains("[site](https://y)"))
         val blocks = MarkdownParser.parse(html)
-        assertTrue(blocks.any { it is MdBlock.Image && it.url == "https://x/logo.jpg" })
+        assertTrue(blocks.any { it is MdBlock.Image && it.url == "https://x/logo.jpg" && it.linkUrl == "https://hutool.cn/" })
     }
+
+    @Test
+    fun setextHeadingsAndSoftLineBreaks() {
+        val md = "EasyExcel\n======================\n\n中文第一行\n中文第二行\n\nsoft wrap\nnext line  \nhard break\n"
+        val blocks = MarkdownParser.parse(md)
+        assertTrue(blocks.any { it is MdBlock.Heading && it.level == 1 && it.text == "EasyExcel" })
+        val paras = blocks.filterIsInstance<MdBlock.Paragraph>().map { it.text }
+        assertTrue(paras.any { it == "中文第一行中文第二行" })
+        assertTrue(paras.any { it == "soft wrap next line\nhard break" })
+    }
+
+    @Test
+    fun htmlNormalizationPreservesCodeAndInlineTags() {
+        val md = """
+            <p align="center"><a href="docs/install/claude.md" title="Claude"><img src="docs/install/logos/Claude.png" width=80 height=80></a></p>
+            <!-- 注释 -->
+            使用 <kbd>Ctrl</kbd>+<sub>2</sub> &mdash; 保留 `<your token>` 与 <you>
+
+            ```xml
+            <dependency>
+                <groupId>com.foo</groupId>
+            </dependency>
+            ```
+        """.trimIndent()
+        val out = MarkdownParser.normalizeHtml(md)
+        assertFalse(out.contains("<!--"))
+        assertTrue(out.contains("`Ctrl`"))
+        assertTrue(out.contains("2"))
+        assertTrue(out.contains("—"))
+        assertTrue(out.contains("`<your token>`"))
+        assertTrue(out.contains("<you>"))
+        assertTrue(out.contains("<dependency>"))
+        assertTrue(out.contains("gl-size=80x80"))
+        assertTrue(out.contains("](docs/install/claude.md)"))
+        // 解析后代码块内容保持完整
+        val blocks = MarkdownParser.parse(md)
+        val code = blocks.filterIsInstance<MdBlock.Code>().single()
+        assertTrue(code.code.contains("<dependency>"))
+        assertTrue(code.code.contains("<groupId>com.foo</groupId>"))
+        val img = blocks.filterIsInstance<MdBlock.Image>().single()
+        assertEquals("Claude", img.alt)
+        assertEquals("docs/install/logos/Claude.png", img.url)
+        assertEquals("docs/install/claude.md", img.linkUrl)
+        assertEquals(80, img.widthDp)
+        assertEquals(80, img.heightDp)
+    }
+
+    @Test
+    fun listItemImagesAndTablesWithCodePipes() {
+        val md = """
+            1. Get issue
+               ![shot](./docs/a.png)
+
+            | A | B |
+            | - | - |
+            | `x|y` | 2 |
+        """.trimIndent()
+        val blocks = MarkdownParser.parse(md)
+        val list = blocks.filterIsInstance<MdBlock.ListBlock>().single()
+        val img = list.items.first().children.filterIsInstance<MdBlock.Image>().single()
+        assertEquals("./docs/a.png", img.url)
+        val table = blocks.filterIsInstance<MdBlock.Table>().single()
+        assertEquals(listOf("A", "B"), table.headers)
+        assertEquals(listOf("`x|y`", "2"), table.rows.first())
+    }
+
+    @Test
+    fun fencedCodeInListItemAndEntities() {
+        val md = """
+            1. Clone:
+               ```bash
+               git clone x
+               ```
+            2. Next &amp; &#x4E2D;
+        """.trimIndent()
+        val blocks = MarkdownParser.parse(md)
+        val list = blocks.filterIsInstance<MdBlock.ListBlock>().single()
+        assertEquals(2, list.items.size)
+        val code = list.items[0].children.filterIsInstance<MdBlock.Code>().single()
+        assertEquals("bash", code.language)
+        assertEquals("git clone x", code.code)
+        assertEquals("Next & 中", list.items[1].text)
+    }
+
 
     @Test
     fun svgSnifferAndScaling() {

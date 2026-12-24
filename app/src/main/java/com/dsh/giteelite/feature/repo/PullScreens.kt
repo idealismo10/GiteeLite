@@ -8,21 +8,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -68,6 +76,7 @@ import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
 import com.dsh.giteelite.core.ui.statusColor
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -112,6 +121,7 @@ fun RepoPullsTab(vm: AppViewModel, repo: Repo) {
         load(1, false, false)
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             filters.forEach { (key, label) ->
@@ -138,7 +148,8 @@ fun RepoPullsTab(vm: AppViewModel, repo: Repo) {
                 )
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(items, key = { it.number }) { pull ->
-                        PullRow(pull, onClick = { haptics.tick(); vm.navigate(Screen.PullDetail(repo.owner, repo.name, pull.number)) })
+                        val card = rememberOneShotCard(vm, Screen.PullDetail(repo.owner, repo.name, pull.number), 0.dp, MaterialTheme.colorScheme.background)
+                        PullRow(pull, modifier = card.modifier, onClick = { card.launch() })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                     item {
@@ -151,6 +162,13 @@ fun RepoPullsTab(vm: AppViewModel, repo: Repo) {
                     }
                 }
             }
+        }
+    }
+        FloatingActionButton(
+            onClick = { haptics.tick(); vm.navigate(Screen.NewPull(repo.owner, repo.name)) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "新建 Pull Request")
         }
     }
 }
@@ -167,6 +185,12 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
     var error by remember { mutableStateOf<String?>(null) }
     var stale by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var commentText by rememberSaveable { mutableStateOf("") }
+    var sendingComment by remember { mutableStateOf(false) }
+    var actionBusy by remember { mutableStateOf(false) }
+    var pendingMergeMethod by remember { mutableStateOf<String?>(null) }
+    var showLabelsDialog by remember { mutableStateOf(false) }
+    var labelsText by remember { mutableStateOf("") }
 
     var commits by remember { mutableStateOf<List<Commit>>(emptyList()) }
     var commitsLoading by remember { mutableStateOf(true) }
@@ -242,6 +266,56 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
 
     LaunchedEffect(owner, repoName, number) { load(false) }
 
+    fun sendComment() {
+        val text = commentText.trim()
+        if (text.isBlank() || sendingComment) return
+        sendingComment = true
+        scope.launch {
+            try {
+                val c = vm.repo.addPullComment(owner, repoName, number, text)
+                commentText = ""
+                if (c != null) {
+                    comments = comments + c
+                    pull = pull?.copy(comments = (pull?.comments ?: 0) + 1)
+                } else {
+                    loadComments(1, force = true, append = false)
+                }
+                haptics.confirm()
+                snackbar.showSnackbar("评论已发送")
+            } catch (e: ApiException) {
+                haptics.reject()
+                snackbar.showSnackbar("发送失败：${e.userMessage}")
+            } catch (e: Exception) {
+                haptics.reject()
+                snackbar.showSnackbar("发送失败，请稍后重试")
+            } finally {
+                sendingComment = false
+            }
+        }
+    }
+
+    fun runPullAction(successMessage: String, block: suspend () -> Unit) {
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                block()
+                haptics.confirm()
+                snackbar.showSnackbar(successMessage)
+                load(true)
+            } catch (e: ApiException) {
+                haptics.reject()
+                snackbar.showSnackbar("操作失败：${e.userMessage}")
+            } catch (e: Exception) {
+                haptics.reject()
+                snackbar.showSnackbar("操作失败，请稍后重试")
+            } finally {
+                actionBusy = false
+            }
+        }
+    }
+
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -269,12 +343,92 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                                 haptics.toggle(added)
                                 scope.launch { snackbar.showSnackbar(if (added) "已收藏仓库 $owner/$repoName" else "已取消收藏") }
                             })
+                            val curPull = pull
+                            if (curPull != null) {
+                                if (curPull.isOpen) {
+                                    DropdownMenuItem(
+                                        text = { Text("合并 PR（merge）") },
+                                        enabled = !actionBusy,
+                                        onClick = { menuOpen = false; pendingMergeMethod = "merge" },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("合并 PR（squash）") },
+                                        enabled = !actionBusy,
+                                        onClick = { menuOpen = false; pendingMergeMethod = "squash" },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("审查通过") },
+                                        enabled = !actionBusy,
+                                        onClick = {
+                                            menuOpen = false
+                                            runPullAction("已提交审查通过") { vm.repo.reviewPull(owner, repoName, number) }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("测试通过") },
+                                        enabled = !actionBusy,
+                                        onClick = {
+                                            menuOpen = false
+                                            runPullAction("已提交测试通过") { vm.repo.testPull(owner, repoName, number) }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("关闭 PR") },
+                                        enabled = !actionBusy,
+                                        onClick = {
+                                            menuOpen = false
+                                            runPullAction("Pull Request 已关闭") { vm.repo.updatePullState(owner, repoName, number, "closed") }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("编辑标签") },
+                                        onClick = {
+                                            menuOpen = false
+                                            labelsText = curPull.labels.joinToString(",") { it.name }
+                                            showLabelsDialog = true
+                                        },
+                                    )
+                                } else if (!curPull.isMerged) {
+                                    DropdownMenuItem(
+                                        text = { Text("重新打开 PR") },
+                                        enabled = !actionBusy,
+                                        onClick = {
+                                            menuOpen = false
+                                            runPullAction("Pull Request 已重新打开") { vm.repo.updatePullState(owner, repoName, number, "open") }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (pull != null) {
+                Surface(tonalElevation = 3.dp, shadowElevation = 3.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = commentText,
+                            onValueChange = { commentText = it },
+                            placeholder = { Text("写评论（支持 Markdown）") },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(20.dp),
+                            enabled = !sendingComment,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { sendComment() }, enabled = !sendingComment && commentText.isNotBlank()) {
+                            Text(if (sendingComment) "发送中…" else "发送")
+                        }
+                    }
+                }
+            }
+        },
     ) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
             if (stale) OfflineBanner()
@@ -359,7 +513,8 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                                 }
                                 else -> {
                                     items(commits, key = { "pc_${it.sha}" }) { c ->
-                                        CommitRow(c, onClick = { vm.navigate(Screen.CommitDetail(owner, repoName, c.sha)) })
+                                        val commitCard = rememberOneShotCard(vm, Screen.CommitDetail(owner, repoName, c.sha), 0.dp, MaterialTheme.colorScheme.background)
+                                        CommitRow(c, modifier = commitCard.modifier, onClick = { commitCard.launch() })
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), modifier = Modifier.padding(horizontal = 16.dp))
                                     }
                                     if (commits.size >= 250) {
@@ -397,7 +552,7 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                                 }
                             }
 
-                            // 评论（只读）
+                            // 评论
                             item {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), modifier = Modifier.padding(top = 6.dp))
                                 Text("评论（${if (commentsLoading && comments.isEmpty()) p.comments else comments.size}）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -410,7 +565,7 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                                     }
                                 }
                                 comments.isEmpty() -> item {
-                                    Text("暂无评论（V1 只读，不提供评论输入）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                                    Text("暂无评论", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
                                 }
                                 else -> {
                                     items(comments, key = { "prc_${it.id}_${it.createdAt}" }) { c -> CommentCard(c, pseudoRepo) }
@@ -430,5 +585,45 @@ fun PullDetailScreen(vm: AppViewModel, owner: String, repoName: String, number: 
                 }
             }
         }
+    }
+
+    val mergeMethod = pendingMergeMethod
+    if (mergeMethod != null) {
+        AlertDialog(
+            onDismissRequest = { pendingMergeMethod = null },
+            title = { Text("合并 Pull Request？") },
+            text = { Text("将使用 $mergeMethod 方式把 #$number 合并到目标分支，此操作会立即写入 Gitee。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingMergeMethod = null
+                    runPullAction("Pull Request 已合并") { vm.repo.mergePull(owner, repoName, number, mergeMethod) }
+                }) { Text("合并") }
+            },
+            dismissButton = { TextButton(onClick = { pendingMergeMethod = null }) { Text("取消") } },
+        )
+    }
+
+    if (showLabelsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLabelsDialog = false },
+            title = { Text("编辑 PR 标签") },
+            text = {
+                OutlinedTextField(
+                    value = labelsText,
+                    onValueChange = { labelsText = it },
+                    label = { Text("标签（逗号分隔）") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLabelsDialog = false
+                    val labels = labelsText.split(',').map { it.trim() }.filter { it.isNotBlank() }
+                    runPullAction("标签已更新") { vm.repo.setPullLabels(owner, repoName, number, labels) }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showLabelsDialog = false }) { Text("取消") } },
+        )
     }
 }

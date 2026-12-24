@@ -6,10 +6,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,6 +85,14 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
     var stale by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
+    var starred by remember { mutableStateOf<Boolean?>(null) }
+    var watched by remember { mutableStateOf<Boolean?>(null) }
+    var busyStar by remember { mutableStateOf(false) }
+    var busyWatch by remember { mutableStateOf(false) }
+    var busyFork by remember { mutableStateOf(false) }
+    var starDelta by remember { mutableIntStateOf(0) }
+    var watchDelta by remember { mutableIntStateOf(0) }
+    var forkDelta by remember { mutableIntStateOf(0) }
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
 
     suspend fun load(force: Boolean) {
@@ -101,7 +112,13 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
     }
 
     LaunchedEffect(owner, repoName) { load(false) }
-    LaunchedEffect(repo?.fullName) { repo?.let { vm.recordVisit(it) } }
+    LaunchedEffect(repo?.fullName) {
+        repo?.let {
+            vm.recordVisit(it)
+            launch { starred = runCatching { vm.repo.isStarred(it.owner, it.name) }.getOrNull() }
+            launch { watched = runCatching { vm.repo.isWatched(it.owner, it.name) }.getOrNull() }
+        }
+    }
 
     val r = repo
     val bookmarked = r != null && bookmarks.any { it.fullName.equals(r.fullName, true) }
@@ -161,8 +178,118 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
                 error != null && r == null -> ErrorState(message = error ?: "", title = "仓库加载失败", onRetry = { scope.launch { load(true) } })
                 r != null -> {
                     if (stale) OfflineBanner()
-                    RepoHeader(r) {
+                    val shownRepo = r.copy(
+                        stars = (r.stars + starDelta).coerceAtLeast(0),
+                        watchers = (r.watchers + watchDelta).coerceAtLeast(0),
+                        forks = (r.forks + forkDelta).coerceAtLeast(0),
+                    )
+                    RepoHeader(shownRepo) {
                         if (it.isNotBlank()) vm.navigate(Screen.UserProfile(it))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val isStarred = starred == true
+                        OutlinedButton(
+                            onClick = {
+                                if (busyStar) return@OutlinedButton
+                                val target = !isStarred
+                                busyStar = true
+                                scope.launch {
+                                    try {
+                                        vm.repo.setStarred(r.owner, r.name, target)
+                                        starred = target
+                                        starDelta = if (target) 1 else -1
+                                        haptics.toggle(target)
+                                        snackbar.showSnackbar(if (target) "已 Star ${r.fullName}" else "已取消 Star")
+                                    } catch (e: ApiException) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Star 操作失败：${e.userMessage}")
+                                    } catch (e: Exception) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Star 操作失败，请稍后重试")
+                                    } finally {
+                                        busyStar = false
+                                    }
+                                }
+                            },
+                            enabled = !busyStar,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        ) {
+                            Text(
+                                if (isStarred) "★ 已 Star" else "☆ Star",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        val isWatched = watched == true
+                        OutlinedButton(
+                            onClick = {
+                                if (busyWatch) return@OutlinedButton
+                                val target = !isWatched
+                                busyWatch = true
+                                scope.launch {
+                                    try {
+                                        vm.repo.setWatched(r.owner, r.name, target)
+                                        watched = target
+                                        watchDelta = if (target) 1 else -1
+                                        haptics.toggle(target)
+                                        snackbar.showSnackbar(if (target) "已 Watch 仓库" else "已取消 Watch")
+                                    } catch (e: ApiException) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Watch 操作失败：${e.userMessage}")
+                                    } catch (e: Exception) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Watch 操作失败，请稍后重试")
+                                    } finally {
+                                        busyWatch = false
+                                    }
+                                }
+                            },
+                            enabled = !busyWatch,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        ) {
+                            Text(
+                                if (isWatched) "已 Watch" else "Watch",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (busyFork) return@OutlinedButton
+                                busyFork = true
+                                scope.launch {
+                                    try {
+                                        val forked = vm.repo.forkRepo(r.owner, r.name)
+                                        forkDelta += 1
+                                        haptics.confirm()
+                                        snackbar.showSnackbar(forked?.fullName?.let { "已 Fork 到 $it" } ?: "已创建 Fork")
+                                    } catch (e: ApiException) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Fork 失败：${e.userMessage}")
+                                    } catch (e: Exception) {
+                                        haptics.reject()
+                                        snackbar.showSnackbar("Fork 失败，请稍后重试")
+                                    } finally {
+                                        busyFork = false
+                                    }
+                                }
+                            },
+                            enabled = !busyFork,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        ) {
+                            Text("Fork", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     TabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.background) {
                         REPO_TABS.forEachIndexed { index, title ->

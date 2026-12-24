@@ -64,6 +64,7 @@ import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.languageColor
 import com.dsh.giteelite.core.ui.openInBrowser
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -249,7 +250,8 @@ fun RepoOverviewTab(vm: AppViewModel, repo: Repo) {
                     actionText = "全部发布",
                     onAction = { vm.navigate(Screen.Releases(repo.owner, repo.name)) },
                 )
-                OutlinedCard(Modifier.fillMaxWidth().clickable { vm.navigate(Screen.Releases(repo.owner, repo.name)) }) {
+                val releaseCard = rememberOneShotCard(vm, Screen.Releases(repo.owner, repo.name))
+                OutlinedCard(onClick = { releaseCard.launch() }, modifier = Modifier.fillMaxWidth().then(releaseCard.modifier)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         when {
                             !releaseLoaded -> Text("加载中…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

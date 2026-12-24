@@ -59,9 +59,11 @@ import com.dsh.giteelite.core.ui.EmptyState
 import com.dsh.giteelite.core.ui.ErrorState
 import com.dsh.giteelite.core.ui.OfflineBanner
 import com.dsh.giteelite.core.ui.RepoCard
+import com.dsh.giteelite.core.ui.OneShotRepoCard
 import com.dsh.giteelite.core.ui.SectionHeader
 import com.dsh.giteelite.core.ui.SkeletonRepoList
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -210,16 +212,17 @@ fun HomeRoot(vm: AppViewModel) {
                 item {
                     SectionHeader(title = "我的工作", subtitle = "快速进入我的 Issue、PR、仓库与 Watch")
                     val work = listOf(
-                        WorkItem("我的 Issue", "我创建或参与的 Issue", AppIcons.Issue) { vm.navigate(Screen.MyIssues()) },
-                        WorkItem("我的 PR", "我提交的合并请求", AppIcons.PullRequest) { vm.navigate(Screen.MyPulls()) },
-                        WorkItem("我的仓库", "包含私有仓库", AppIcons.Folder) { vm.navigate(Screen.MyRepos()) },
-                        WorkItem("我 Watch 的", "我关注的仓库", AppIcons.Bookmark) { vm.navigate(Screen.MySubscriptions) },
+                        WorkItem("我的 Issue", "我创建或参与的 Issue", AppIcons.Issue, Screen.MyIssues()),
+                        WorkItem("我的 PR", "我提交的合并请求", AppIcons.PullRequest, Screen.MyPulls()),
+                        WorkItem("我的仓库", "包含私有仓库", AppIcons.Folder, Screen.MyRepos()),
+                        WorkItem("我 Watch 的", "我关注的仓库", AppIcons.Bookmark, Screen.MySubscriptions),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         work.chunked(2).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { w ->
-                                    OutlinedCard(onClick = { haptics.tick(); w.onClick() }, modifier = Modifier.weight(1f)) {
+                                    val card = rememberOneShotCard(vm, w.screen)
+                                    OutlinedCard(onClick = { card.launch() }, modifier = Modifier.weight(1f).then(card.modifier)) {
                                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(w.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                                             Spacer(Modifier.width(10.dp))
@@ -256,7 +259,7 @@ fun HomeRoot(vm: AppViewModel) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(bookmarks, key = { "bm_${it.fullName}" }) { repo ->
-                                RepoCard(repo = repo, onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) }, modifier = Modifier.width(280.dp))
+                                OneShotRepoCard(vm = vm, repo = repo, modifier = Modifier.width(280.dp))
                             }
                         }
                     }
@@ -268,7 +271,7 @@ fun HomeRoot(vm: AppViewModel) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(history.take(8), key = { "hs_${it.repo.fullName}" }) { entry ->
-                                RepoCard(repo = entry.repo, onClick = { vm.navigate(Screen.RepoDetail(entry.repo.owner, entry.repo.name)) }, modifier = Modifier.width(280.dp))
+                                OneShotRepoCard(vm = vm, repo = entry.repo, modifier = Modifier.width(280.dp))
                             }
                         }
                     }
@@ -306,9 +309,9 @@ fun HomeRoot(vm: AppViewModel) {
                         item(key = "topic_row_${topic.title}") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(topic.repos, key = { "feat_${topic.title}_${it.fullName}" }) { repo ->
-                                    RepoCard(
+                                    OneShotRepoCard(
+                                        vm = vm,
                                         repo = repo,
-                                        onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
                                         onOwnerClick = { vm.navigate(Screen.UserProfile(repo.owner)) },
                                         modifier = Modifier.width(288.dp),
                                     )
@@ -324,9 +327,9 @@ fun HomeRoot(vm: AppViewModel) {
                         SectionHeader(title = "最近活跃", subtitle = "来自精选集合 · 按最近推送时间排序")
                     }
                     items(state.recent, key = { "recent_${it.fullName}" }) { repo ->
-                        RepoCard(
+                        OneShotRepoCard(
+                            vm = vm,
                             repo = repo,
-                            onClick = { vm.navigate(Screen.RepoDetail(repo.owner, repo.name)) },
                             onOwnerClick = { vm.navigate(Screen.UserProfile(repo.owner)) },
                         )
                     }
@@ -339,4 +342,4 @@ fun HomeRoot(vm: AppViewModel) {
     }
 }
 
-private data class WorkItem(val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val onClick: () -> Unit)
+private data class WorkItem(val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val screen: Screen)

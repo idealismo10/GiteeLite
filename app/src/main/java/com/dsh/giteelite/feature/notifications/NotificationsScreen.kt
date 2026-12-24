@@ -1,6 +1,8 @@
 package com.dsh.giteelite.feature.notifications
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,6 +34,9 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsh.giteelite.AppViewModel
 import com.dsh.giteelite.core.data.NotificationFilter
+import com.dsh.giteelite.core.data.NotificationType
 import com.dsh.giteelite.core.model.NotificationThread
 import com.dsh.giteelite.core.network.ApiException
 import com.dsh.giteelite.core.ui.HapticPullToRefreshBox
@@ -65,6 +72,7 @@ import com.dsh.giteelite.core.ui.TagPill
 import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.launch
 
@@ -87,6 +95,9 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
     val haptics = rememberAppHaptics()
     var filterName by remember { mutableStateOf(initialFilter) }
     val filter = NotificationFilter.entries.firstOrNull { it.key == filterName } ?: NotificationFilter.ALL
+    var typeName by remember { mutableStateOf(NotificationType.ALL.name) }
+    val type = NotificationType.entries.firstOrNull { it.name == typeName } ?: NotificationType.ALL
+    var groupByRepo by remember { mutableStateOf(false) }
 
     var items by remember { mutableStateOf<List<NotificationThread>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -98,11 +109,14 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
     var hasMore by remember { mutableStateOf(false) }
     var showConfirmAll by remember { mutableStateOf(false) }
     val unreadCount by vm.unread.collectAsStateWithLifecycle()
+    val groupedItems = remember(items, groupByRepo) {
+        if (groupByRepo) groupNotificationsByRepo(items) else emptyList()
+    }
 
     suspend fun load(pageToLoad: Int, force: Boolean, append: Boolean) {
         if (append) loadingMore = true else if (force) refreshing = true else loading = true
         try {
-            val cached = vm.repo.notifications(filter, pageToLoad, force = force)
+            val cached = vm.repo.notifications(filter, type, pageToLoad, force = force)
             val paged = cached.value
             items = if (append) (items + paged.items).distinctBy { it.id } else paged.items
             page = pageToLoad
@@ -119,17 +133,19 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
         }
     }
 
-    LaunchedEffect(filterName) {
+    LaunchedEffect(filterName, typeName) {
         loading = true
         items = emptyList()
         load(1, force = false, append = false)
         vm.refreshUnread(false)
     }
 
-    fun markOneRead(thread: NotificationThread, thenNavigate: Boolean = false) {
+    fun markOneRead(thread: NotificationThread, thenNavigate: Boolean = false, navigate: (() -> Unit)? = null) {
         haptics.tick()
         if (!thread.unread) {
-            if (thenNavigate) vm.navigate(Screen.NotificationDetail(thread))
+            if (thenNavigate) {
+                if (navigate != null) navigate() else vm.navigate(Screen.NotificationDetail(thread))
+            }
             return
         }
         val before = items
@@ -137,7 +153,9 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
         items = if (filter == NotificationFilter.UNREAD) items.filterNot { it.id == thread.id }
         else items.map { if (it.id == thread.id) it.copy(unread = false) else it }
         vm.setUnreadLocally((beforeUnread ?: 1) - 1)
-        if (thenNavigate) vm.navigate(Screen.NotificationDetail(thread.copy(unread = false)))
+        if (thenNavigate) {
+            if (navigate != null) navigate() else vm.navigate(Screen.NotificationDetail(thread.copy(unread = false)))
+        }
         scope.launch {
             try {
                 vm.repo.markNotificationRead(thread)
@@ -188,6 +206,12 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
                 title = "通知",
                 onBack = { vm.back() },
                 actions = {
+                    IconButton(onClick = {
+                        scope.launch {
+                            load(1, force = true, append = false)
+                            vm.refreshUnread(true)
+                        }
+                    }) { Icon(Icons.Default.Refresh, contentDescription = "刷新") }
                     IconButton(onClick = { showConfirmAll = true }, enabled = items.any { it.unread } || (unreadCount ?: 0) > 0) {
                         Icon(Icons.Default.Check, contentDescription = "全部标为已读")
                     }
@@ -208,6 +232,24 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
                 Spacer(Modifier.weight(1f))
                 val u = unreadCount ?: 0
                 if (u > 0) TagPill("$u 条未读")
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NotificationType.entries.forEach { t ->
+                    FilterChip(
+                        selected = type == t,
+                        onClick = { if (typeName != t.name) { haptics.tick(); typeName = t.name } },
+                        label = { Text(t.label) },
+                    )
+                }
+                FilterChip(
+                    selected = groupByRepo,
+                    onClick = { haptics.tick(); groupByRepo = !groupByRepo },
+                    label = { Text("按仓库分组") },
+                )
             }
             if (stale) OfflineBanner()
             HapticPullToRefreshBox(
@@ -235,13 +277,41 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        items(items, key = { it.id.ifBlank { it.subjectTitle + it.updatedAt } }) { thread ->
-                            NotificationRow(
-                                thread = thread,
-                                onClick = { markOneRead(thread, thenNavigate = true) },
-                                onMarkRead = { markOneRead(thread) },
-                                onOpenBrowser = { context.openInBrowser(thread.htmlUrl.ifBlank { thread.subjectUrl }) },
-                            )
+                        if (groupByRepo) {
+                            groupedItems.forEach { group ->
+                                item(key = "gh_${group.repo}") {
+                                    Row(
+                                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(group.repo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (group.unreadCount > 0) TagPill("${group.unreadCount} 未读")
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("${group.threads.size} 条", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                items(group.threads, key = { "g_${it.id.ifBlank { it.subjectTitle + it.updatedAt }}" }) { thread ->
+                                    val card = rememberOneShotCard(vm, Screen.NotificationDetail(thread), 0.dp, MaterialTheme.colorScheme.background)
+                                    SwipeableNotificationRow(
+                                        thread = thread,
+                                        modifier = card.modifier,
+                                        onClick = { markOneRead(thread, thenNavigate = true, navigate = { card.launch() }) },
+                                        onMarkRead = { markOneRead(thread) },
+                                        onOpenBrowser = { context.openInBrowser(thread.htmlUrl.ifBlank { thread.subjectUrl }) },
+                                    )
+                                }
+                            }
+                        } else {
+                            items(items, key = { it.id.ifBlank { it.subjectTitle + it.updatedAt } }) { thread ->
+                                val card = rememberOneShotCard(vm, Screen.NotificationDetail(thread), 0.dp, MaterialTheme.colorScheme.background)
+                                SwipeableNotificationRow(
+                                    thread = thread,
+                                    modifier = card.modifier,
+                                    onClick = { markOneRead(thread, thenNavigate = true, navigate = { card.launch() }) },
+                                    onMarkRead = { markOneRead(thread) },
+                                    onOpenBrowser = { context.openInBrowser(thread.htmlUrl.ifBlank { thread.subjectUrl }) },
+                                )
+                            }
                         }
                         item {
                             LoadMoreFooter(
@@ -276,14 +346,55 @@ fun NotificationsScreen(vm: AppViewModel, initialFilter: String = "all") {
 }
 
 @Composable
+private fun SwipeableNotificationRow(
+    thread: NotificationThread,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onMarkRead: () -> Unit,
+    onOpenBrowser: () -> Unit,
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart && thread.unread) onMarkRead()
+            false
+        },
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = thread.unread,
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary).padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                    Text("标为已读", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+    ) {
+        NotificationRow(
+            thread = thread,
+            modifier = modifier,
+            onClick = onClick,
+            onMarkRead = onMarkRead,
+            onOpenBrowser = onOpenBrowser,
+        )
+    }
+}
+
+@Composable
 private fun NotificationRow(
     thread: NotificationThread,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onMarkRead: () -> Unit,
     onOpenBrowser: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.padding(top = 6.dp).size(20.dp), contentAlignment = Alignment.Center) {
                 if (thread.unread) {

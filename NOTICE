@@ -7,5 +7,6 @@ See the LICENSE file for details.
 Third-party components:
 - AndroidSVG (https://github.com/caverock/androidsvg) — Apache License 2.0
 - OkHttp (https://square.github.io/okhttp/) — Apache License 2.0
-- Jetpack Compose / AndroidX (https://developer.android.com/jetpack) — Apache License 2.0
+- Jetpack Compose / AndroidX / WorkManager (https://developer.android.com/jetpack) — Apache License 2.0
 - Kotlin, kotlinx.coroutines, kotlinx.serialization (https://kotlinlang.org/) — Apache License 2.0
+- SharedViewKit (gsai.sdk:sharedview-kit 1.0.0.5, 金标联盟 ITGSA) — 闭源 SDK，随应用打包用于“一镜到底”无缝转场；授权与使用条款以其发布说明及随 AAR 提供的许可/声明为准。设备未声明支持时应用自动回退到应用内导航。

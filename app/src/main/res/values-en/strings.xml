@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gitee Lite</string>
+    <string name="app_name_zh">Gitee Lite</string>
+    <string name="widget_description">Shows unread notifications and quick search/notification/bookmark entries</string>
+    <string name="shortcut_search">Search repos</string>
+    <string name="shortcut_notifications">Notifications</string>
+    <string name="shortcut_bookmarks">Bookmarks</string>
+    <string name="shortcut_my_repos">My repositories</string>
+</resources>

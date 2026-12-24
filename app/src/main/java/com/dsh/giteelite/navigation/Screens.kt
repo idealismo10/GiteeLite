@@ -25,6 +25,8 @@ sealed interface Screen {
     data object Bookmarks : Screen
     data object History : Screen
     data object Settings : Screen
+    data class NewIssue(val owner: String, val repo: String) : Screen
+    data class NewPull(val owner: String, val repo: String) : Screen
 }
 
 data class NotificationTarget(

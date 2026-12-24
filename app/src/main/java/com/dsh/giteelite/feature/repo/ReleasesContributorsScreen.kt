@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsh.giteelite.AppViewModel
+import com.dsh.giteelite.core.data.Downloader
 import com.dsh.giteelite.core.model.Contributor
 import com.dsh.giteelite.core.model.Release
 import com.dsh.giteelite.core.model.Repo
@@ -49,6 +54,7 @@ import com.dsh.giteelite.core.ui.formatBytes
 import com.dsh.giteelite.core.ui.formatDateTime
 import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
+import com.dsh.giteelite.core.ui.rememberAppHaptics
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,6 +68,9 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
     var error by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableIntStateOf(1) }
     var hasMore by remember { mutableStateOf(false) }
+    var downloadingAsset by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val haptics = rememberAppHaptics()
     val pseudoRepo = remember(owner, repoName) {
         Repo(fullName = "$owner/$repoName", owner = owner, name = repoName, htmlUrl = "https://gitee.com/$owner/$repoName", defaultBranch = "master")
     }
@@ -80,7 +89,7 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
 
     LaunchedEffect(owner, repoName) { load(1, false, false) }
 
-    Scaffold(Modifier.fillMaxSize(), topBar = { BackTopBar("发布", onBack = { vm.back() }) }) { inner ->
+    Scaffold(Modifier.fillMaxSize(), topBar = { BackTopBar("发布", onBack = { vm.back() }) }, snackbarHost = { SnackbarHost(snackbar) }) { inner ->
         HapticPullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { load(1, true, false) } },
@@ -114,14 +123,38 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                     Text("附件（${rel.assets.size}）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     rel.assets.forEach { asset ->
+                                        val isDownloading = downloadingAsset == asset.name
                                         Row(
-                                            Modifier.fillMaxWidth().clickable { context.openInBrowser(asset.downloadUrl) }.padding(vertical = 6.dp),
+                                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(asset.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                            Text(
+                                                if (isDownloading) "下载中… ${asset.name}" else asset.name,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.weight(1f).clickable(enabled = !isDownloading) {
+                                                    downloadingAsset = asset.name
+                                                    scope.launch {
+                                                        try {
+                                                            val res = Downloader.download(context, asset.downloadUrl, asset.name, vm.currentToken())
+                                                            haptics.confirm()
+                                                            snackbar.showSnackbar("已下载到 ${res.displayPath}（${formatBytes(res.bytes)}）")
+                                                        } catch (e: Exception) {
+                                                            haptics.reject()
+                                                            snackbar.showSnackbar("下载失败：${e.message ?: "未知错误"}")
+                                                        } finally {
+                                                            downloadingAsset = null
+                                                        }
+                                                    }
+                                                },
+                                            )
                                             if (asset.size > 0) Text(formatBytes(asset.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Spacer(Modifier.width(6.dp))
-                                            androidx.compose.material3.Icon(AppIcons.OpenInNew, contentDescription = "下载", modifier = Modifier.width(16.dp).padding(top = 1.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            IconButton(
+                                                onClick = { context.openInBrowser(asset.downloadUrl) },
+                                                modifier = Modifier.size(32.dp),
+                                            ) {
+                                                androidx.compose.material3.Icon(AppIcons.OpenInNew, contentDescription = "在浏览器打开下载地址", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
                                         }
                                     }
                                 }

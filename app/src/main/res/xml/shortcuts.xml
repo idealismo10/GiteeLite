@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dsh.giteelite"
+            android:targetClass="com.dsh.giteelite.MainActivity"
+            android:data="giteelite://search" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="notifications"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_notifications">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dsh.giteelite"
+            android:targetClass="com.dsh.giteelite.MainActivity"
+            android:data="giteelite://notifications" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="bookmarks"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_bookmarks">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dsh.giteelite"
+            android:targetClass="com.dsh.giteelite.MainActivity"
+            android:data="giteelite://bookmarks" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="my_repos"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_my_repos">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.dsh.giteelite"
+            android:targetClass="com.dsh.giteelite.MainActivity"
+            android:data="giteelite://myrepos" />
+    </shortcut>
+</shortcuts>

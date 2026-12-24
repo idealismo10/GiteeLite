@@ -9,22 +9,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -68,6 +76,7 @@ import com.dsh.giteelite.core.ui.formatRelativeTime
 import com.dsh.giteelite.core.ui.openInBrowser
 import com.dsh.giteelite.core.ui.statusColor
 import com.dsh.giteelite.core.ui.rememberAppHaptics
+import com.dsh.giteelite.core.ui.rememberOneShotCard
 import com.dsh.giteelite.navigation.Screen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -112,6 +121,7 @@ fun RepoIssuesTab(vm: AppViewModel, repo: Repo) {
         load(1, false, false)
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             filters.forEach { (key, label) ->
@@ -137,7 +147,8 @@ fun RepoIssuesTab(vm: AppViewModel, repo: Repo) {
                 )
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(items, key = { it.number + it.htmlUrl }) { issue ->
-                        IssueRow(issue, onClick = { haptics.tick(); vm.navigate(Screen.IssueDetail(repo.owner, repo.name, issue.number)) })
+                        val card = rememberOneShotCard(vm, Screen.IssueDetail(repo.owner, repo.name, issue.number), 0.dp, MaterialTheme.colorScheme.background)
+                        IssueRow(issue, modifier = card.modifier, onClick = { card.launch() })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                     item {
@@ -150,6 +161,13 @@ fun RepoIssuesTab(vm: AppViewModel, repo: Repo) {
                     }
                 }
             }
+        }
+    }
+        FloatingActionButton(
+            onClick = { haptics.tick(); vm.navigate(Screen.NewIssue(repo.owner, repo.name)) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "新建 Issue")
         }
     }
 }
@@ -166,6 +184,11 @@ fun IssueDetailScreen(vm: AppViewModel, owner: String, repoName: String, number:
     var error by remember { mutableStateOf<String?>(null) }
     var stale by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var commentText by rememberSaveable { mutableStateOf("") }
+    var sendingComment by remember { mutableStateOf(false) }
+    var stateBusy by remember { mutableStateOf(false) }
+    var showLabelsDialog by remember { mutableStateOf(false) }
+    var labelsText by remember { mutableStateOf("") }
 
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var commentsLoading by remember { mutableStateOf(true) }
@@ -220,6 +243,59 @@ fun IssueDetailScreen(vm: AppViewModel, owner: String, repoName: String, number:
 
     LaunchedEffect(owner, repoName, number) { load(false) }
 
+    fun sendComment() {
+        val text = commentText.trim()
+        if (text.isBlank() || sendingComment) return
+        sendingComment = true
+        scope.launch {
+            try {
+                val c = vm.repo.addIssueComment(owner, repoName, number, text)
+                commentText = ""
+                if (c != null) {
+                    comments = comments + c
+                    issue = issue?.copy(comments = (issue?.comments ?: 0) + 1)
+                } else {
+                    loadComments(1, force = true, append = false)
+                }
+                haptics.confirm()
+                snackbar.showSnackbar("评论已发送")
+            } catch (e: ApiException) {
+                haptics.reject()
+                snackbar.showSnackbar("发送失败：${e.userMessage}")
+            } catch (e: Exception) {
+                haptics.reject()
+                snackbar.showSnackbar("发送失败，请稍后重试")
+            } finally {
+                sendingComment = false
+            }
+        }
+    }
+
+    fun toggleIssueState() {
+        val cur = issue ?: return
+        if (stateBusy) return
+        val target = if (cur.isOpen) "closed" else "open"
+        stateBusy = true
+        scope.launch {
+            try {
+                vm.repo.updateIssueState(owner, repoName, number, target)
+                issue = issue?.copy(state = target)
+                haptics.confirm()
+                snackbar.showSnackbar(if (target == "closed") "Issue 已关闭" else "Issue 已重新打开")
+                load(true)
+            } catch (e: ApiException) {
+                haptics.reject()
+                snackbar.showSnackbar("操作失败：${e.userMessage}")
+            } catch (e: Exception) {
+                haptics.reject()
+                snackbar.showSnackbar("操作失败，请稍后重试")
+            } finally {
+                stateBusy = false
+            }
+        }
+    }
+
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -247,12 +323,52 @@ fun IssueDetailScreen(vm: AppViewModel, owner: String, repoName: String, number:
                                 haptics.toggle(added)
                                 scope.launch { snackbar.showSnackbar(if (added) "已收藏仓库 $owner/$repoName" else "已取消收藏") }
                             })
+                            val curIssue = issue
+                            if (curIssue != null) {
+                                DropdownMenuItem(
+                                    text = { Text(if (curIssue.isOpen) "关闭 Issue" else "重新打开 Issue") },
+                                    enabled = !stateBusy,
+                                    onClick = { menuOpen = false; toggleIssueState() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("编辑标签") },
+                                    onClick = {
+                                        menuOpen = false
+                                        labelsText = curIssue.labels.joinToString(",") { it.name }
+                                        showLabelsDialog = true
+                                    },
+                                )
+                            }
                         }
                     }
                 },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (issue != null) {
+                Surface(tonalElevation = 3.dp, shadowElevation = 3.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = commentText,
+                            onValueChange = { commentText = it },
+                            placeholder = { Text("写评论（支持 Markdown）") },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(20.dp),
+                            enabled = !sendingComment,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { sendComment() }, enabled = !sendingComment && commentText.isNotBlank()) {
+                            Text(if (sendingComment) "发送中…" else "发送")
+                        }
+                    }
+                }
+            }
+        },
     ) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
             if (stale) OfflineBanner()
@@ -336,6 +452,43 @@ fun IssueDetailScreen(vm: AppViewModel, owner: String, repoName: String, number:
                 }
             }
         }
+    }
+
+    if (showLabelsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLabelsDialog = false },
+            title = { Text("编辑 Issue 标签") },
+            text = {
+                OutlinedTextField(
+                    value = labelsText,
+                    onValueChange = { labelsText = it },
+                    label = { Text("标签（逗号分隔）") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLabelsDialog = false
+                    val labels = labelsText.split(',').map { it.trim() }.filter { it.isNotBlank() }
+                    scope.launch {
+                        try {
+                            vm.repo.setIssueLabels(owner, repoName, number, labels)
+                            haptics.confirm()
+                            snackbar.showSnackbar("标签已更新")
+                            load(true)
+                        } catch (e: ApiException) {
+                            haptics.reject()
+                            snackbar.showSnackbar("更新标签失败：${e.userMessage}")
+                        } catch (e: Exception) {
+                            haptics.reject()
+                            snackbar.showSnackbar("更新标签失败，请稍后重试")
+                        }
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showLabelsDialog = false }) { Text("取消") } },
+        )
     }
 }
 

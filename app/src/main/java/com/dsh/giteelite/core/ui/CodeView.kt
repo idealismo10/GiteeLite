@@ -2,6 +2,7 @@ package com.dsh.giteelite.core.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -298,13 +299,34 @@ private fun highlightCodeText(code: String, language: String, palette: SyntaxPal
     }
 }
 
-/** 全屏文件查看里的单行（带行号、可横向滚动）。 */
+/** 全屏文件查看里的单行（带行号；支持关键词高亮、自动换行与长按复制）。 */
 @Composable
-fun CodeLineRow(lineNumber: Int, line: String, language: String, modifier: Modifier = Modifier) {
+fun CodeLineRow(
+    lineNumber: Int,
+    line: String,
+    language: String,
+    modifier: Modifier = Modifier,
+    highlight: String? = null,
+    softWrap: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     val palette = rememberSyntaxPalette()
-    val annotated = remember(line, language, palette) { highlightCodeLine(line, language, palette) }
+    val base = remember(line, language, palette) { highlightCodeLine(line, language, palette) }
+    val annotated = remember(base, highlight, line) {
+        if (highlight.isNullOrBlank()) base else buildAnnotatedString {
+            append(base)
+            var idx = line.indexOf(highlight, 0, ignoreCase = true)
+            while (idx >= 0) {
+                addStyle(SpanStyle(background = Color(0x66FFC107)), idx, (idx + highlight.length).coerceAtMost(line.length))
+                idx = line.indexOf(highlight, idx + highlight.length.coerceAtLeast(1), ignoreCase = true)
+            }
+        }
+    }
     val codeFont = LocalCodeFontSize.current
-    Row(modifier = modifier.fillMaxWidth()) {
+    val rowModifier = modifier.fillMaxWidth().then(
+        if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick) else Modifier
+    )
+    Row(modifier = rowModifier) {
         Text(
             text = lineNumber.toString(),
             fontFamily = FontFamily.Monospace,
@@ -314,15 +336,26 @@ fun CodeLineRow(lineNumber: Int, line: String, language: String, modifier: Modif
             maxLines = 1,
             overflow = TextOverflow.Clip,
         )
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        if (softWrap) {
             Text(
                 text = annotated,
                 fontFamily = FontFamily.Monospace,
                 fontSize = codeFont.sp,
                 lineHeight = (codeFont * 1.5f).sp,
-                softWrap = false,
-                modifier = Modifier.padding(end = 16.dp),
+                softWrap = true,
+                modifier = Modifier.weight(1f).padding(end = 16.dp),
             )
+        } else {
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                Text(
+                    text = annotated,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = codeFont.sp,
+                    lineHeight = (codeFont * 1.5f).sp,
+                    softWrap = false,
+                    modifier = Modifier.padding(end = 16.dp),
+                )
+            }
         }
     }
 }

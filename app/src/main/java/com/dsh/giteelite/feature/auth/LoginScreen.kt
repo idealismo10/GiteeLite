@@ -62,6 +62,10 @@ fun LoginScreen(vm: AppViewModel, initialMessage: String? = null) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(initialMessage) }
     var guideExpanded by rememberSaveable { mutableStateOf(false) }
+    var oauthExpanded by rememberSaveable { mutableStateOf(false) }
+    var oauthClientId by rememberSaveable { mutableStateOf(vm.settings.value.oauthClientId) }
+    var oauthSecret by rememberSaveable { mutableStateOf(vm.oauthSecret()) }
+    var oauthMessage by remember { mutableStateOf<String?>(null) }
 
     Box(
         Modifier
@@ -84,12 +88,19 @@ fun LoginScreen(vm: AppViewModel, initialMessage: String? = null) {
             ) {
                 Icon(AppIcons.Code, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp))
             }
+            if (vm.addAccountMode) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { vm.cancelAddAccount() }, enabled = !loading) { Text("← 返回") }
+                    Spacer(Modifier.weight(1f))
+                    Text("添加账号", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Text("Gitee 轻览", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text("GiteeLite", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(6.dp))
             Text(
-                "只读优先的 Gitee 开源项目浏览器",
+                "原生 Gitee 开源项目浏览与协作客户端",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -165,6 +176,68 @@ fun LoginScreen(vm: AppViewModel, initialMessage: String? = null) {
                         enabled = !loading,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("去 Gitee 生成令牌 ↗") }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // OAuth 登录（可选；需自行在 Gitee 创建 OAuth 应用）
+            OutlinedCard(Modifier.fillMaxWidth().animateContentSize()) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { oauthExpanded = !oauthExpanded; haptics.tick() }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("使用 OAuth 登录（可选）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(if (oauthExpanded) "收起" else "展开", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (oauthExpanded) {
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "在 gitee.com/oauth/applications 创建应用，回调地址填 giteelite://oauth/callback。授权在 Gitee 官方网页完成，支持 2FA / Passkey。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = oauthClientId,
+                                onValueChange = { oauthClientId = it; oauthMessage = null },
+                                label = { Text("OAuth Client ID") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = oauthSecret,
+                                onValueChange = { oauthSecret = it; oauthMessage = null },
+                                label = { Text("OAuth Client Secret") },
+                                singleLine = true,
+                                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (oauthMessage != null) {
+                                Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = RoundedCornerShape(10.dp)) {
+                                    Text(oauthMessage ?: "", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    vm.saveOAuthConfig(oauthClientId, oauthSecret)
+                                    val url = vm.buildOAuthUrl()
+                                    if (url == null) {
+                                        oauthMessage = "请先填写 OAuth Client ID"
+                                        haptics.reject()
+                                    } else {
+                                        context.openInBrowser(url)
+                                        oauthMessage = "已打开 Gitee 授权页，授权完成后返回本应用"
+                                        haptics.confirm()
+                                    }
+                                },
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("保存并使用 OAuth 授权") }
+                        }
+                    }
                 }
             }
 
