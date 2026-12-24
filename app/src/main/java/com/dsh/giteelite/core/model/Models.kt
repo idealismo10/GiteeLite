@@ -213,6 +213,14 @@ data class Release(
 
 data class ReleaseAsset(val name: String, val downloadUrl: String = "", val size: Long = 0)
 
+/** Gitee 发布列表默认按时间从旧到新返回；统一按发布时间（缺失时用创建时间）从新到旧排序。 */
+fun sortReleasesNewestFirst(list: List<Release>): List<Release> =
+    list.sortedWith(
+        compareByDescending<Release> { parseTimeOrNull(it.publishedAt ?: it.createdAt)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE }
+            .thenByDescending { it.id }
+            .thenByDescending { it.tagName },
+    )
+
 data class Contributor(val name: String, val email: String = "", val contributions: Int = 0, val avatarUrl: String = "", val htmlUrl: String = "")
 
 data class LanguageStat(val language: String, val color: String, val percent: Float, val bytes: Long)

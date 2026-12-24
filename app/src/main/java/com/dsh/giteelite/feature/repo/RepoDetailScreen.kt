@@ -1,5 +1,10 @@
 package com.dsh.giteelite.feature.repo
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,7 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +96,7 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
     var stale by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
+    var headerCollapsed by rememberSaveable { mutableStateOf(false) }
     var starred by remember { mutableStateOf<Boolean?>(null) }
     var watched by remember { mutableStateOf<Boolean?>(null) }
     var busyStar by remember { mutableStateOf(false) }
@@ -123,6 +135,24 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
     val r = repo
     val bookmarked = r != null && bookmarks.any { it.fullName.equals(r.fullName, true) }
 
+    // 向上滚动内容时收起仓库头部（简介、统计与操作按钮），回到顶部下拉时展开。
+    val collapseConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    // 嵌套滚动坐标与手指方向一致：向上滑动内容为负，向下拉为正。
+                    val dy = if (consumed.y != 0f) consumed.y else available.y
+                    if (!headerCollapsed && dy < -6f) {
+                        headerCollapsed = true
+                    } else if (headerCollapsed && dy > 6f) {
+                        headerCollapsed = false
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -131,6 +161,12 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
                 onBack = { vm.back() },
                 actions = {
                     if (r != null) {
+                        IconButton(onClick = { headerCollapsed = !headerCollapsed }) {
+                            Icon(
+                                if (headerCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                contentDescription = if (headerCollapsed) "展开仓库信息" else "收起仓库信息",
+                            )
+                        }
                         IconButton(onClick = {
                             val added = vm.store.toggleBookmark(r)
                             haptics.toggle(added)
@@ -172,7 +208,7 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner)) {
+        Column(Modifier.fillMaxSize().padding(inner).nestedScroll(collapseConnection)) {
             when {
                 loading && r == null -> LoadingBox("正在加载仓库…")
                 error != null && r == null -> ErrorState(message = error ?: "", title = "仓库加载失败", onRetry = { scope.launch { load(true) } })
@@ -183,112 +219,120 @@ fun RepoDetailScreen(vm: AppViewModel, owner: String, repoName: String) {
                         watchers = (r.watchers + watchDelta).coerceAtLeast(0),
                         forks = (r.forks + forkDelta).coerceAtLeast(0),
                     )
-                    RepoHeader(shownRepo) {
-                        if (it.isNotBlank()) vm.navigate(Screen.UserProfile(it))
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    AnimatedVisibility(
+                        visible = !headerCollapsed,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
                     ) {
-                        val isStarred = starred == true
-                        OutlinedButton(
-                            onClick = {
-                                if (busyStar) return@OutlinedButton
-                                val target = !isStarred
-                                busyStar = true
-                                scope.launch {
-                                    try {
-                                        vm.repo.setStarred(r.owner, r.name, target)
-                                        starred = target
-                                        starDelta = if (target) 1 else -1
-                                        haptics.toggle(target)
-                                        snackbar.showSnackbar(if (target) "已 Star ${r.fullName}" else "已取消 Star")
-                                    } catch (e: ApiException) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Star 操作失败：${e.userMessage}")
-                                    } catch (e: Exception) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Star 操作失败，请稍后重试")
-                                    } finally {
-                                        busyStar = false
-                                    }
+                        Column {
+                            RepoHeader(shownRepo) {
+                                if (it.isNotBlank()) vm.navigate(Screen.UserProfile(it))
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val isStarred = starred == true
+                                OutlinedButton(
+                                    onClick = {
+                                        if (busyStar) return@OutlinedButton
+                                        val target = !isStarred
+                                        busyStar = true
+                                        scope.launch {
+                                            try {
+                                                vm.repo.setStarred(r.owner, r.name, target)
+                                                starred = target
+                                                starDelta = if (target) 1 else -1
+                                                haptics.toggle(target)
+                                                snackbar.showSnackbar(if (target) "已 Star ${r.fullName}" else "已取消 Star")
+                                            } catch (e: ApiException) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Star 操作失败：${e.userMessage}")
+                                            } catch (e: Exception) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Star 操作失败，请稍后重试")
+                                            } finally {
+                                                busyStar = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busyStar,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                                ) {
+                                    Text(
+                                        if (isStarred) "★ 已 Star" else "☆ Star",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                            },
-                            enabled = !busyStar,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        ) {
-                            Text(
-                                if (isStarred) "★ 已 Star" else "☆ Star",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
 
-                        val isWatched = watched == true
-                        OutlinedButton(
-                            onClick = {
-                                if (busyWatch) return@OutlinedButton
-                                val target = !isWatched
-                                busyWatch = true
-                                scope.launch {
-                                    try {
-                                        vm.repo.setWatched(r.owner, r.name, target)
-                                        watched = target
-                                        watchDelta = if (target) 1 else -1
-                                        haptics.toggle(target)
-                                        snackbar.showSnackbar(if (target) "已 Watch 仓库" else "已取消 Watch")
-                                    } catch (e: ApiException) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Watch 操作失败：${e.userMessage}")
-                                    } catch (e: Exception) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Watch 操作失败，请稍后重试")
-                                    } finally {
-                                        busyWatch = false
-                                    }
+                                val isWatched = watched == true
+                                OutlinedButton(
+                                    onClick = {
+                                        if (busyWatch) return@OutlinedButton
+                                        val target = !isWatched
+                                        busyWatch = true
+                                        scope.launch {
+                                            try {
+                                                vm.repo.setWatched(r.owner, r.name, target)
+                                                watched = target
+                                                watchDelta = if (target) 1 else -1
+                                                haptics.toggle(target)
+                                                snackbar.showSnackbar(if (target) "已 Watch 仓库" else "已取消 Watch")
+                                            } catch (e: ApiException) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Watch 操作失败：${e.userMessage}")
+                                            } catch (e: Exception) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Watch 操作失败，请稍后重试")
+                                            } finally {
+                                                busyWatch = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busyWatch,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                                ) {
+                                    Text(
+                                        if (isWatched) "已 Watch" else "Watch",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                            },
-                            enabled = !busyWatch,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        ) {
-                            Text(
-                                if (isWatched) "已 Watch" else "Watch",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
 
-                        OutlinedButton(
-                            onClick = {
-                                if (busyFork) return@OutlinedButton
-                                busyFork = true
-                                scope.launch {
-                                    try {
-                                        val forked = vm.repo.forkRepo(r.owner, r.name)
-                                        forkDelta += 1
-                                        haptics.confirm()
-                                        snackbar.showSnackbar(forked?.fullName?.let { "已 Fork 到 $it" } ?: "已创建 Fork")
-                                    } catch (e: ApiException) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Fork 失败：${e.userMessage}")
-                                    } catch (e: Exception) {
-                                        haptics.reject()
-                                        snackbar.showSnackbar("Fork 失败，请稍后重试")
-                                    } finally {
-                                        busyFork = false
-                                    }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (busyFork) return@OutlinedButton
+                                        busyFork = true
+                                        scope.launch {
+                                            try {
+                                                val forked = vm.repo.forkRepo(r.owner, r.name)
+                                                forkDelta += 1
+                                                haptics.confirm()
+                                                snackbar.showSnackbar(forked?.fullName?.let { "已 Fork 到 $it" } ?: "已创建 Fork")
+                                            } catch (e: ApiException) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Fork 失败：${e.userMessage}")
+                                            } catch (e: Exception) {
+                                                haptics.reject()
+                                                snackbar.showSnackbar("Fork 失败，请稍后重试")
+                                            } finally {
+                                                busyFork = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busyFork,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                                ) {
+                                    Text("Fork", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
-                            },
-                            enabled = !busyFork,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
-                        ) {
-                            Text("Fork", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                     TabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.background) {

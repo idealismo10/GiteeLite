@@ -6,6 +6,8 @@ import com.dsh.giteelite.core.data.UpdateChecker
 import com.dsh.giteelite.core.model.AppJson
 import com.dsh.giteelite.core.model.NotificationThread
 import com.dsh.giteelite.core.model.Parsers
+import com.dsh.giteelite.core.model.Release
+import com.dsh.giteelite.core.model.sortReleasesNewestFirst
 import com.dsh.giteelite.core.model.parseTimeOrNull
 import com.dsh.giteelite.core.network.GiteeApi
 import com.dsh.giteelite.feature.notifications.groupNotificationsByRepo
@@ -149,6 +151,22 @@ class FeatureLogicTest {
         assertEquals(1, rel.assets.size)
         assertEquals("https://gitee.com/o/r/releases/download/v1.0.0/app.apk", rel.assets[0].downloadUrl)
         assertEquals(12345, rel.assets[0].size)
+    }
+
+    @Test
+    fun releasesSortedNewestFirst() {
+        val sorted = sortReleasesNewestFirst(
+            listOf(
+                Release(id = 1, tagName = "v0.1.0", createdAt = "2026-12-24T00:48:43+08:00"),
+                Release(id = 2, tagName = "v0.3.0", publishedAt = "2026-12-24T18:00:00+08:00", createdAt = "2026-12-24T17:00:00+08:00"),
+                Release(id = 3, tagName = "v0.2.0", createdAt = "2026-12-24T12:24:44+08:00"),
+            ),
+        )
+        assertEquals(listOf("v0.3.0", "v0.2.0", "v0.1.0"), sorted.map { it.tagName })
+        assertEquals(listOf("v0.2.0", "v0.1.0"), sortReleasesNewestFirst(listOf(
+            Release(id = 1, tagName = "v0.1.0", createdAt = "2026-12-24T00:48:43+08:00"),
+            Release(id = 2, tagName = "v0.2.0", createdAt = "2026-12-24T12:24:44+08:00"),
+        )).map { it.tagName })
     }
 
     @Test

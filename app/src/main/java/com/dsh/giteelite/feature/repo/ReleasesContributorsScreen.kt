@@ -64,10 +64,7 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
     var items by remember { mutableStateOf<List<Release>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
-    var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var page by remember { mutableIntStateOf(1) }
-    var hasMore by remember { mutableStateOf(false) }
     var downloadingAsset by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberAppHaptics()
@@ -75,29 +72,26 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
         Repo(fullName = "$owner/$repoName", owner = owner, name = repoName, htmlUrl = "https://gitee.com/$owner/$repoName", defaultBranch = "master")
     }
 
-    suspend fun load(p: Int, force: Boolean, append: Boolean) {
-        if (append) loadingMore = true else if (force) refreshing = true else loading = true
+    suspend fun load(force: Boolean) {
+        if (force) refreshing = true else loading = true
         try {
-            val cached = vm.repo.releases(owner, repoName, p, force = force)
-            items = if (append) (items + cached.value.items).distinctBy { it.id } else cached.value.items
-            page = p
-            hasMore = cached.value.hasMore
+            items = vm.repo.releases(owner, repoName, force = force).value
             error = null
         } catch (e: ApiException) { error = e.userMessage } catch (e: Exception) { error = "加载发布失败" }
-        finally { loading = false; refreshing = false; loadingMore = false }
+        finally { loading = false; refreshing = false }
     }
 
-    LaunchedEffect(owner, repoName) { load(1, false, false) }
+    LaunchedEffect(owner, repoName) { load(false) }
 
     Scaffold(Modifier.fillMaxSize(), topBar = { BackTopBar("发布", onBack = { vm.back() }) }, snackbarHost = { SnackbarHost(snackbar) }) { inner ->
         HapticPullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = { scope.launch { load(1, true, false) } },
+            onRefresh = { scope.launch { load(true) } },
             modifier = Modifier.fillMaxSize().padding(inner),
         ) {
             when {
                 loading && items.isEmpty() -> LoadingBox("正在加载发布…")
-                error != null && items.isEmpty() -> ErrorState(message = error ?: "", title = "发布加载失败", onRetry = { scope.launch { load(1, true, false) } })
+                error != null && items.isEmpty() -> ErrorState(message = error ?: "", title = "发布加载失败", onRetry = { scope.launch { load(true) } })
                 items.isEmpty() -> EmptyState(title = "暂无发布", message = "该仓库还没有创建 Release。")
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(items, key = { it.id.toString() + it.tagName }) { rel ->
@@ -163,9 +157,6 @@ fun ReleasesScreen(vm: AppViewModel, owner: String, repoName: String) {
                                 }
                             }
                         }
-                    }
-                    item {
-                        LoadMoreFooter(loadingMore, error, hasMore, onRetry = { if (hasMore) scope.launch { load(page + 1, true, true) } })
                     }
                 }
             }

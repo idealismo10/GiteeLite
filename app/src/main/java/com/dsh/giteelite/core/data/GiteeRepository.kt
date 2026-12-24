@@ -22,6 +22,7 @@ import com.dsh.giteelite.core.model.User
 import com.dsh.giteelite.core.model.asArrOrNull
 import com.dsh.giteelite.core.model.asObjOrNull
 import com.dsh.giteelite.core.model.objects
+import com.dsh.giteelite.core.model.sortReleasesNewestFirst
 import com.dsh.giteelite.core.model.str
 import com.dsh.giteelite.core.model.strOr
 import com.dsh.giteelite.core.network.ApiException
@@ -386,11 +387,14 @@ class GiteeRepository(private val api: GiteeApi, private val store: LocalStore) 
     }
 
     // ---------- 仓库其他信息 ----------
-    suspend fun releases(owner: String, repo: String, page: Int = 1, perPage: Int = PER_PAGE, force: Boolean = false): Cached<Paged<Release>> =
-        cached("releases_${owner}_${repo}_${page}_$perPage", TTL_REPO, force, { root ->
-            val items = listOfObjects(root).map { Parsers.release(it) }
-            Paged(items, page, items.size >= perPage)
-        }) { api.getRaw("${repoPath(owner, repo)}/releases", mapOf("page" to page.toString(), "per_page" to perPage.toString())) }
+    /**
+     * 发布列表。Gitee 接口按创建时间从旧到新返回，且不支持倒序参数，
+     * 因此抓全量分页后在本地按发布时间从新到旧排序。
+     */
+    suspend fun releases(owner: String, repo: String, force: Boolean = false, maxItems: Int = 300): Cached<List<Release>> =
+        cached("releases_all_${owner}_${repo}_$maxItems", TTL_REPO, force, { root ->
+            sortReleasesNewestFirst(listOfObjects(root).map { Parsers.release(it) })
+        }) { fetchPagedRaw("${repoPath(owner, repo)}/releases", maxItems = maxItems) }
 
     suspend fun latestRelease(owner: String, repo: String, force: Boolean = false): Cached<Release?> =
         cached("release_latest_${owner}_${repo}", TTL_REPO, force, { root ->
