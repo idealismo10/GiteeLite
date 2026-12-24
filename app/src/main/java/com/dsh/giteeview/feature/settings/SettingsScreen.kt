@@ -2,6 +2,8 @@ package com.dsh.giteeview.feature.settings
 
 import android.os.Build
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,24 +87,34 @@ fun SettingsScreen(vm: AppViewModel) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         Text("主题模式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                        ThemeMode.entries.forEach { mode ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { vm.store.setThemeMode(mode) }.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = settings.themeMode == mode, onClick = null)
-                                Text(mode.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp))
+                        Column(Modifier.selectableGroup()) {
+                            ThemeMode.entries.forEach { mode ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .selectable(
+                                            selected = settings.themeMode == mode,
+                                            onClick = { vm.store.setThemeMode(mode) },
+                                            role = Role.RadioButton,
+                                        )
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(selected = settings.themeMode == mode, onClick = null)
+                                    Text(mode.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp))
+                                }
                             }
                         }
                         SettingsDivider()
+                        val dynamicEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                         SettingsRow(
                             title = "动态取色（Material You）",
-                            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "跟随系统壁纸取色；关闭后使用 Gitee 红品牌主题" else "需要 Android 12 及以上，当前回退品牌主题",
+                            subtitle = if (dynamicEnabled) "跟随系统壁纸取色；关闭后使用 Gitee 红品牌主题" else "需要 Android 12 及以上，当前回退品牌主题",
+                            onClick = if (dynamicEnabled) ({ vm.store.setDynamicColor(!settings.dynamicColor) }) else null,
                             trailing = {
                                 Switch(
-                                    checked = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                                    checked = settings.dynamicColor && dynamicEnabled,
                                     onCheckedChange = { vm.store.setDynamicColor(it) },
-                                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                                    enabled = dynamicEnabled,
                                 )
                             },
                         )
@@ -306,10 +319,11 @@ private fun SettingsRow(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit,
 ) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
