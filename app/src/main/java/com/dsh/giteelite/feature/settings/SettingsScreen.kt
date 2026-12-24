@@ -290,7 +290,8 @@ fun SettingsScreen(vm: AppViewModel) {
                         SettingsDivider()
                         Text("开源许可", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "本应用使用 Jetpack Compose、Material 3、AndroidX Lifecycle、Kotlin Coroutines、kotlinx.serialization、OkHttp 等开源库，遵循各自许可证（Apache-2.0 / MIT / BSD 等）。\n" +
+                            "Gitee 轻览以 Apache-2.0 协议开源。\n" +
+                                "本应用使用 Jetpack Compose、Material 3、AndroidX Lifecycle、Kotlin Coroutines、kotlinx.serialization、OkHttp、AndroidSVG 等开源库，遵循各自许可证（Apache-2.0 / MIT / BSD 等）。\n" +
                                 "应用图标为自绘，不使用 Gitee 官方 Logo 或商标。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

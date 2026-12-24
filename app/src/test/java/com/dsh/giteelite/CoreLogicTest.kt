@@ -6,6 +6,7 @@ import com.dsh.giteelite.core.model.Repo
 import com.dsh.giteelite.core.model.parseTimeOrNull
 import com.dsh.giteelite.core.ui.MarkdownParser
 import com.dsh.giteelite.core.ui.MdBlock
+import com.dsh.giteelite.core.ui.SvgSniffer
 import com.dsh.giteelite.feature.repo.normalizeRelativePath
 import com.dsh.giteelite.feature.repo.resolveRepoImage
 import com.dsh.giteelite.feature.repo.resolveRepoLink
@@ -270,5 +271,20 @@ class CoreLogicTest {
         assertTrue(md.contains("[site](https://y)"))
         val blocks = MarkdownParser.parse(html)
         assertTrue(blocks.any { it is MdBlock.Image && it.url == "https://x/logo.jpg" })
+    }
+
+    @Test
+    fun svgSnifferAndScaling() {
+        assertTrue(SvgSniffer.looksLikeSvg("""<?xml version="1.0" encoding="UTF-8"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="78" height="20"></svg>""".trimIndent().toByteArray()))
+        assertTrue(SvgSniffer.looksLikeSvg("""<svg width="10" height="10"/>""".toByteArray()))
+        assertFalse(SvgSniffer.looksLikeSvg("""<html><body>no</body></html>""".toByteArray()))
+        assertFalse(SvgSniffer.looksLikeSvg(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)))
+
+        assertEquals(195 to 50, SvgSniffer.scaleDimensions(78f, 20f, 2.5f, 1600))
+        val (w, h) = SvgSniffer.scaleDimensions(2000f, 1000f, 2.5f, 1600)
+        assertEquals(1600, w)
+        assertEquals(800, h)
+        assertEquals(750 to 375, SvgSniffer.scaleDimensions(0f, 0f, 2.5f, 1600))
     }
 }

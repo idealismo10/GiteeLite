@@ -196,6 +196,7 @@ private fun MarkdownBlocks(
                             modifier = Modifier.fillMaxWidth().height(if (isBadge) 48.dp else 200.dp),
                             contentScale = ContentScale.Fit,
                             shape = RoundedCornerShape(10.dp),
+                            errorText = "图片加载失败",
                         )
                         if (block.alt.isNotBlank()) {
                             Text(block.alt, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)

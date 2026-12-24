@@ -5,3 +5,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# AndroidSVG 通过反射访问部分内部结构，保持类不被裁剪。
+-keep class com.caverock.androidsvg.** { *; }

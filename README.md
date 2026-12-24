@@ -8,6 +8,7 @@
 - 技术栈：Kotlin 2.5.0 · Jetpack Compose（BOM 2026.12.00 / Compose 1.13）· Material 3 Expressive 1.5.0 · AGP 9.5.3 · Gradle 9.9.4
 - 基线：`compileSdk 37.1`、`targetSdk 37`、`minSdk 26`，纯原生，不套 WebView，不依赖 GMS
 - 设计蓝本：GitHub 官方 Android 客户端（导航/页面层级/列表信息密度），底部 3 Tab：**发现 / 搜索 / 我的**
+- 开源协议：[Apache License 2.0](LICENSE)
 
 ## 功能（V1 范围）
 
@@ -113,7 +114,7 @@ app/src/main/java/com/dsh/giteelite/
    - OkHttp + kotlinx.serialization `JsonElement` 手工解析（适配 Gitee 不稳定字段，如字符串数字、对象/数组二态）；
    - 文件型 LRU 缓存（50MB 上限）+ SharedPreferences 本地存储（令牌密文存私有 SharedPreferences，而非 DataStore）；
    - 自研 Compose Markdown 块级解析/内联渲染与轻量语法高亮；
-   - 自研 OkHttp 图片加载（内存 LRU + 磁盘缓存，仅对 `gitee.com/raw/` 附带令牌）。
+   - 自研 OkHttp 图片加载（内存 LRU + 磁盘缓存，仅对 `gitee.com/raw/` 附带令牌；支持 PNG/JPEG/WebP 与 SVG（AndroidSVG），外链失败自动重试一次）。
    这样减少了插件（KSP/Hilt）在 arm64 手机上的构建风险与 APK 体积。
 2. **导航**：使用自研 3 Tab 返回栈 + `SaveableStateHolder`，未引入 Navigation Compose；支持预测性返回的系统级返回手势，但无自定义预测性返回动画。
 3. **语言筛选**：使用常用语言列表；Gitee 具体语言取值以服务端支持为准。
@@ -121,7 +122,7 @@ app/src/main/java/com/dsh/giteelite/
 
 ## 测试
 
-- 单元测试（`app/src/test/java/com/dsh/giteelite/CoreLogicTest.kt`，13 项）：
+- 单元测试（`app/src/test/java/com/dsh/giteelite/CoreLogicTest.kt`，14 项）：
   - 仓库/Issue/PR/提交/通知/语言占比 JSON 解析（含真实 Gitee 字段形状）
   - Markdown 块级解析（标题、代码块、任务列表、引用、表格、图片）
   - Gitee 评论 HTML 安全清洗（移除 `<script>`/`<style>`）
@@ -129,8 +130,13 @@ app/src/main/java/com/dsh/giteelite/
   - 仓库 owner 优先取 `full_name` 前缀（兼容历史 namespace）
   - PR 重开状态（state=open 且有历史 closed_at）、PR files 的 patch 对象/字符串双形态
   - HTML 链接包裹图片的清洗
+  - SVG 识别与缩放尺寸换算
 - 构建验证：`assembleDebug`、`assembleRelease`（R8 + 资源收缩，本地密钥签名）。
 - 真机手测：需用户在 vivo X100s Pro 上输入自己的私人令牌完成（令牌不入仓库、不在对话中传递）。请重点验证：登录、发现页精选/最近活跃、通知标已读与回滚、仓库四个 Tab、大文件/二进制文件、深色/浅色与字体放大、三键/手势导航。
+
+## 开源协议
+
+本项目以 [Apache License 2.0](LICENSE) 开源，Copyright 2026 GiteeLite Contributors。第三方组件许可见 [NOTICE](NOTICE)。
 
 ## 声明
 
