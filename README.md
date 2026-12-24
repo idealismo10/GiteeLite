@@ -54,9 +54,9 @@
 
 仍不允许：修改仓库代码内容、创建或删除仓库、发送私信。完整说明见[开发文档](docs/开发文档.md)。
 
-## 获取与构建
+## 下载与构建
 
-v0.3.0 目前从源码构建，尚未发布对应的 Release 产物。需要 JDK 21、Android SDK（platform `android-37.1`、build-tools `37.0.0`）和 Gradle 9.9.4，并在 `local.properties` 中写入 `sdk.dir`。
+从 [Gitee Release](https://gitee.com/idealismo10/GiteeLite/releases/tag/v0.3.0) 或 [GitHub Release](https://github.com/idealismo10/GiteeLite/releases/tag/v0.3.0) 下载 v0.3.0 安装包，也可以从源码构建。构建需要 JDK 21、Android SDK（platform `android-37.1`、build-tools `37.0.0`）和 Gradle 9.9.4，并在 `local.properties` 中写入 `sdk.dir`。
 
 ```bash
 tools/g.sh :app:assembleDebug
